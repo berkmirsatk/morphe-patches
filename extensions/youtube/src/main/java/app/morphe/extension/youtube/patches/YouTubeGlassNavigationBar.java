@@ -130,7 +130,8 @@ public final class YouTubeGlassNavigationBar {
      * glass miniplayer, or with round ends. Also used by the preview in the settings.
      */
     public static float getCornerRadiusFraction() {
-        return Settings.NAVIGATION_BAR_GLASS_ROUND.get() ? 0.5f : 0.3f;
+        // The tab bar of iOS is a full pill.
+        return Settings.NAVIGATION_BAR_GLASS_ROUND.get() || Settings.IOS_THEME.get() ? 0.5f : 0.3f;
     }
 
     private static final float CORNER_RADIUS_FRACTION = getCornerRadiusFraction();
@@ -679,7 +680,7 @@ public final class YouTubeGlassNavigationBar {
     /**
      * Where the capsule is drawn in the navigation bar.
      */
-    private static final float IOS_BLUR_RADIUS = Dim.dp(16);
+    private static final float IOS_BLUR_RADIUS = Dim.dp(6);
 
     private static final class CapsuleHost implements GlassCapsuleDrawable.Host {
         /**

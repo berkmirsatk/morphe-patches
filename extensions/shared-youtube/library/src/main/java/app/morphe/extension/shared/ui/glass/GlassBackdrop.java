@@ -45,6 +45,18 @@ public final class GlassBackdrop {
      */
     private static final ColorMatrix FROSTED_GLASS_COLORS = createFrostedGlassColors();
 
+    /**
+     * The colors behind the Liquid Glass of the iOS theme: more vivid, but not brighter, so the glass stays clear
+     * and the page keeps its own light and dark.
+     */
+    private static final ColorMatrix LIQUID_GLASS_COLORS = createLiquidGlassColors();
+
+    private static ColorMatrix createLiquidGlassColors() {
+        ColorMatrix colors = new ColorMatrix();
+        colors.setSaturation(1.35f);
+        return colors;
+    }
+
     private static ColorMatrix createFrostedGlassColors() {
         ColorMatrix colors = new ColorMatrix();
         colors.setSaturation(1.5f);
@@ -108,7 +120,8 @@ public final class GlassBackdrop {
 
     private void setRenderEffect() {
         blurEffect = RenderEffect.createChainEffect(
-                RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(FROSTED_GLASS_COLORS)),
+                RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(
+                        LiquidGlass.isLensAvailable() ? LIQUID_GLASS_COLORS : FROSTED_GLASS_COLORS)),
                 RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP));
         blurChanged = true;
         node.setRenderEffect(blurEffect);

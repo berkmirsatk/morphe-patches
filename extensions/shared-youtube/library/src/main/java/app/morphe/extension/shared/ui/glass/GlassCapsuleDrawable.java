@@ -418,6 +418,20 @@ public final class GlassCapsuleDrawable extends Drawable {
             }
         }
 
+        if (tintColor == 0 && LiquidGlass.isLensAvailable()) {
+            // The Liquid Glass of iOS is nearly clear: a faint tint of the theme over the bent page,
+            // and a brighter rounded indicator under the selected button.
+            if (newStyle == STYLE_LIGHT) {
+                fillColor = withAlpha(Color.WHITE, scaledAlpha(0.22f));
+                indicatorPaint.setColor(withAlpha(Color.BLACK, 0.07f));
+                shadowAlpha = Math.round(0.08f * 255);
+            } else {
+                fillColor = withAlpha(Color.BLACK, scaledAlpha(0.22f));
+                indicatorPaint.setColor(withAlpha(Color.WHITE, 0.16f));
+                shadowAlpha = Math.round(0.18f * 255);
+            }
+        }
+
         updateFillPaint();
 
         // The gradients are made again with the new colors.

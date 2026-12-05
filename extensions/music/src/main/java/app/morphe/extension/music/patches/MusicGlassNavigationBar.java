@@ -152,8 +152,9 @@ public final class MusicGlassNavigationBar {
         // The lens bends the blurred page, so the page is always blurred a little.
         final boolean iosTheme = ENABLED && Settings.IOS_THEME.get();
         LiquidGlass.setEnabled(iosTheme);
-        if (iosTheme && blurRadius <= 0) {
-            blurRadius = Dim.dp(8);
+        // Liquid Glass is nearly clear: the page is blurred only a little.
+        if (iosTheme) {
+            blurRadius = blurRadius <= 0 ? Dim.dp(6) : Math.min(blurRadius, Dim.dp(8));
         }
     }
 

@@ -73,10 +73,10 @@ public final class LiquidGlass {
     }
 
     // Values in dp, scaled by the density.
-    private static final float REFRACTION_DP = 14;
-    private static final float DEPTH_DP = 18;
-    private static final float DISPERSION = 0.35f;
-    private static final float RIM_DP = 1.6f;
+    private static final float REFRACTION_DP = 18;
+    private static final float DEPTH_DP = 16;
+    private static final float DISPERSION = 0.18f;
+    private static final float RIM_DP = 1.0f;
 
     /**
      * The coordinates are those of the render node of the backdrop, the size of the view.
@@ -132,20 +132,17 @@ public final class LiquidGlass {
                 color.r = content.eval(coord + offset * (1.0 + dispersion)).r;
                 color.b = content.eval(coord + offset * (1.0 - dispersion)).b;
 
-                // A soft light over the whole glass, stronger at the top.
-                float top = clamp((coord.y - rect.y) / max(rect.w - rect.y, 1.0), 0.0, 1.0);
-                color.rgb += half3((1.0 - top) * mix(0.06, 0.03, dark));
+                // The glass is lighter toward its edge, where it is thicker, as light gathers in the rim.
+                float band = smoothstep(-depth, 0.0, d);
+                color.rgb += half3(band * band * mix(0.10, 0.06, dark));
 
-                // The rim, lit from the top left and less from the bottom right.
-                float edge = smoothstep(-rim * 2.0, 0.0, d) * (1.0 - smoothstep(-0.5, 0.5, d));
-                float2 light = normalize(float2(-0.45, -1.0));
+                // A thin, sharp rim of light: bright where the edge faces the light at the top left,
+                // and again, dimmer, at the bottom right, as light passes through the glass.
+                float line = 1.0 - smoothstep(0.0, rim, abs(d + rim * 0.5));
+                float2 light = normalize(float2(-0.55, -1.0));
                 float facing = dot(n, light);
-                float shine = pow(max(facing, 0.0), 1.5) + 0.45 * pow(max(-facing, 0.0), 2.0);
-                color.rgb += half3(edge * shine * mix(0.55, 0.35, dark));
-
-                // A faint inner shade below the rim gives the glass its thickness.
-                float inner = smoothstep(-depth, -rim * 2.0, d) * (1.0 - smoothstep(-rim * 2.0, 0.0, d));
-                color.rgb *= half3(1.0 - inner * mix(0.04, 0.08, dark));
+                float shine = 0.25 + 0.75 * pow(max(facing, 0.0), 2.0) + 0.55 * pow(max(-facing, 0.0), 3.0);
+                color.rgb = mix(color.rgb, half3(1.0), half(line * shine * mix(0.85, 0.60, dark)));
 
                 return color;
             }
