@@ -89,6 +89,14 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
 
         /**
+         * @return If {@link #drawBackdrop(Canvas)} is drawn even if the app gives the bar a blurred background,
+         *         such as with the iOS theme, whose lens needs the content behind the bar.
+         */
+        default boolean prefersOwnBackdrop() {
+            return false;
+        }
+
+        /**
          * @return The corner radius of the capsule, by default half its height.
          */
         default float getCornerRadius(RectF capsule) {
@@ -525,7 +533,10 @@ public final class GlassCapsuleDrawable extends Drawable {
                 canvas.drawRoundRect(scratch, shadowRadius, shadowRadius, shadowPaint);
             }
 
-            final boolean overBlur = appBackground != null && style != STYLE_DARK_PLAYER;
+            final boolean overBlur = appBackground != null && style != STYLE_DARK_PLAYER
+                    && !host.prefersOwnBackdrop();
+            // The lens of the iOS theme draws its own rim, see LiquidGlass.
+            boolean lensDrawn = false;
             if (overBlur != fillOverBlur) {
                 fillOverBlur = overBlur;
                 updateFillPaint();
@@ -548,8 +559,13 @@ public final class GlassCapsuleDrawable extends Drawable {
                 final int saveCount = canvas.save();
                 try {
                     canvas.clipPath(capsulePath);
+                    lensDrawn = LiquidGlass.isLensAvailable() && canvas.isHardwareAccelerated();
+                    if (lensDrawn) {
+                        LiquidGlass.setPendingLens(capsule, radius, style != STYLE_LIGHT);
+                    }
                     host.drawBackdrop(canvas);
                 } finally {
+                    LiquidGlass.clearPendingLens();
                     canvas.restoreToCount(saveCount);
                 }
             }
@@ -557,11 +573,13 @@ public final class GlassCapsuleDrawable extends Drawable {
             if (Color.alpha(fillPaint.getColor()) != 0) {
                 canvas.drawRoundRect(capsule, radius, radius, fillPaint);
             }
-            canvas.drawRoundRect(capsule, radius, radius, sheenPaint);
+            if (!lensDrawn) {
+                canvas.drawRoundRect(capsule, radius, radius, sheenPaint);
+            }
 
             drawIndicator(canvas);
 
-            if (rimScale <= 0) return;
+            if (rimScale <= 0 || lensDrawn) return;
 
             // The dark line inside the rim, with corners that follow the capsule.
             final float bevelInset = RIM_WIDTH + BEVEL_WIDTH / 2;

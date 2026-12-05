@@ -44,6 +44,8 @@ import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
+import app.morphe.extension.shared.ui.glass.IosSwitches;
+import app.morphe.extension.shared.ui.glass.LiquidGlass;
 
 /**
  * Draws the bottom navigation bar of YouTube Music as a floating, rounded, translucent capsule,
@@ -145,6 +147,14 @@ public final class MusicGlassNavigationBar {
         heightPercent = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_HEIGHT);
         widthPercent = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_WIDTH);
         buttonSpacing = Dim.dp(SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_BUTTON_SPACING));
+
+        // The iOS theme: a Liquid Glass lens over the glass, and iOS switches.
+        // The lens bends the blurred page, so the page is always blurred a little.
+        final boolean iosTheme = ENABLED && Settings.IOS_THEME.get();
+        LiquidGlass.setEnabled(iosTheme);
+        if (iosTheme && blurRadius <= 0) {
+            blurRadius = Dim.dp(8);
+        }
     }
 
     /**
@@ -681,6 +691,9 @@ public final class MusicGlassNavigationBar {
     }
 
     private static void apply(ViewGroup pivotBar) {
+        if (LiquidGlass.isEnabled()) {
+            IosSwitches.install(pivotBar.getContext());
+        }
         if (pivotBar == currentPivotBar.get()) return;
         currentPivotBar = new WeakReference<>(pivotBar);
 

@@ -7,7 +7,9 @@
 
 package app.morphe.extension.youtube.patches;
 
+import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.os.Build;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
@@ -17,6 +19,8 @@ import android.view.ViewGroup;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
@@ -30,7 +34,12 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.Setting;
 import app.morphe.extension.shared.settings.preference.SeekBarPreference;
 import app.morphe.extension.shared.ui.Dim;
+import app.morphe.extension.shared.theme.ThemeUtils;
+import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
+import app.morphe.extension.shared.ui.glass.GlassViewsBehind;
+import app.morphe.extension.shared.ui.glass.IosSwitches;
+import app.morphe.extension.shared.ui.glass.LiquidGlass;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
 import app.morphe.extension.youtube.settings.Settings;
@@ -79,7 +88,13 @@ public final class YouTubeGlassNavigationBar {
      */
     private static WeakReference<View> currentPivotBar = new WeakReference<>(null);
 
+    /**
+     * The iOS theme: a Liquid Glass lens over the glass, and iOS switches.
+     */
+    private static final boolean IOS_THEME = ENABLED && Settings.IOS_THEME.get();
+
     static {
+        LiquidGlass.setEnabled(IOS_THEME);
         if (ENABLED) {
             NavigationBar.addOnNavigationButtonChangedListener(button -> {
                 selectedButton = button;
@@ -498,6 +513,9 @@ public final class YouTubeGlassNavigationBar {
     }
 
     static void apply(View bottomBarContainer) {
+        if (IOS_THEME) {
+            IosSwitches.install(bottomBarContainer.getContext());
+        }
         View pivotBar = bottomBarContainer.findViewById(PIVOT_BAR);
         if (pivotBar == null || pivotBar == currentPivotBar.get()) return;
         currentPivotBar = new WeakReference<>(pivotBar);
@@ -661,6 +679,8 @@ public final class YouTubeGlassNavigationBar {
     /**
      * Where the capsule is drawn in the navigation bar.
      */
+    private static final float IOS_BLUR_RADIUS = Dim.dp(16);
+
     private static final class CapsuleHost implements GlassCapsuleDrawable.Host {
         /**
          * How far the capsule reaches into the room below the buttons.
@@ -723,6 +743,43 @@ public final class YouTubeGlassNavigationBar {
         public boolean isOverDarkPlayer() {
             // The Shorts player is always dark, whatever the app theme.
             return ShortsPlayerState.isOpen();
+        }
+
+        @Nullable
+        private GlassBackdrop backdrop;
+        private boolean backdropFailed;
+        private final List<View> viewsBehind = new ArrayList<>();
+
+        @Override
+        public boolean prefersOwnBackdrop() {
+            return IOS_THEME && !backdropFailed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+        }
+
+        /**
+         * With the iOS theme, the page behind the bar is blurred here, so the lens can bend it.
+         */
+        @Override
+        public void drawBackdrop(Canvas canvas) {
+            if (!prefersOwnBackdrop() || GlassBackdrop.isRecording() || !canvas.isHardwareAccelerated()) return;
+
+            final int background = ThemeUtils.getAppBackgroundColor();
+            try {
+                GlassViewsBehind.collect(host, null, viewsBehind);
+                if (viewsBehind.isEmpty()) {
+                    canvas.drawColor(background);
+                    return;
+                }
+                if (backdrop == null) {
+                    backdrop = new GlassBackdrop("IosGlassNavigationBar", IOS_BLUR_RADIUS);
+                }
+                backdrop.draw(canvas, host, viewsBehind, background);
+            } catch (Exception ex) {
+                // The bar goes back to the blurred background of the app.
+                backdropFailed = true;
+                Logger.printException(() -> "iOS glass navigation bar backdrop failure", ex);
+            } finally {
+                viewsBehind.clear();
+            }
         }
 
         @Override

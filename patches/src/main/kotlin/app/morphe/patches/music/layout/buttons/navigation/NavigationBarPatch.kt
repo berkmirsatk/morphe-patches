@@ -101,6 +101,7 @@ val navigationBarPatch = patch(
                     SwitchPreference("morphe_music_navigation_bar_glass_light", summary = true),
                     SwitchPreference("morphe_music_navigation_bar_glass_album_tint", summary = true),
                     SwitchPreference("morphe_music_navigation_bar_glass_hide_indicator", summary = true),
+                    SwitchPreference("morphe_music_ios_theme", titleKey = "morphe_ios_theme_title", summaryKey = "morphe_ios_theme_summary"),
                 )
             )
         )

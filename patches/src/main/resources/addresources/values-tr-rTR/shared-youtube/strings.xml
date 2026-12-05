@@ -533,4 +533,6 @@ Daha sonra bu özellik kapatılırsa, arayüz hatalarını önlemek için uygula
   <string name="morphe_videos">Videolar</string>
   <string name="morphe_vote_downvote">Olumsuz oy</string>
   <string name="morphe_vote_upvote">Olumlu oy</string>
+    <string name="morphe_ios_theme_title">iOS teması</string>
+    <string name="morphe_ios_theme_summary">Camı iOS\'un Liquid Glass\'ı gibi çizer: kenarda sayfayı büken bir mercek (Android 13 ve sonrası) ve uygulamadaki anahtarlar iOS anahtarları gibi görünür</string>
 </resources>

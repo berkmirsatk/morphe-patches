@@ -79,6 +79,19 @@ public final class GlassBackdrop {
     private float blurRadius;
     private boolean recording;
 
+    /**
+     * The blur of the backdrop, without the lens of the iOS theme.
+     */
+    private RenderEffect blurEffect;
+    private boolean blurChanged;
+
+    /**
+     * The lens of the iOS theme, made when it is first drawn, or null.
+     */
+    @Nullable
+    private Object lens;
+    private boolean lensApplied;
+
     public GlassBackdrop(String name, float blurRadius) {
         node = new RenderNode(name);
         setBlurRadius(blurRadius);
@@ -94,9 +107,38 @@ public final class GlassBackdrop {
     }
 
     private void setRenderEffect() {
-        node.setRenderEffect(RenderEffect.createChainEffect(
+        blurEffect = RenderEffect.createChainEffect(
                 RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(FROSTED_GLASS_COLORS)),
-                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)));
+                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP));
+        blurChanged = true;
+        node.setRenderEffect(blurEffect);
+        lensApplied = false;
+    }
+
+    /**
+     * Sets the lens of the iOS theme over the blur if {@link GlassCapsuleDrawable} is drawing a capsule,
+     * or puts the plain blur back.
+     */
+    private void updateLens(View target) {
+        if (LiquidGlass.hasPendingLens()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                LiquidGlass.Lens currentLens = lens instanceof LiquidGlass.Lens l ? l : null;
+                if (currentLens == null) {
+                    currentLens = new LiquidGlass.Lens(target.getResources().getDisplayMetrics().density);
+                    lens = currentLens;
+                }
+                RenderEffect effect = currentLens.update(blurEffect, blurChanged || !lensApplied);
+                blurChanged = false;
+                if (effect != null) {
+                    node.setRenderEffect(effect);
+                    lensApplied = true;
+                }
+            }
+        } else if (lensApplied) {
+            node.setRenderEffect(blurEffect);
+            lensApplied = false;
+            if (lens instanceof LiquidGlass.Lens l) l.reset();
+        }
     }
 
     /**
@@ -277,6 +319,7 @@ public final class GlassBackdrop {
 
         target.getLocationInWindow(targetLocation);
         node.setPosition(0, 0, width, height);
+        updateLens(target);
         RecordingCanvas recordingCanvas = node.beginRecording(width, height);
         recordingCanvas.drawColor(background);
         recording = true;
@@ -288,6 +331,7 @@ public final class GlassBackdrop {
         recording = false;
         recordingDepth--;
         node.endRecording();
+        // Android 12.0 only, which has no lens.
         if (RENEW_BLUR_AFTER_RECORDING) setRenderEffect();
     }
 

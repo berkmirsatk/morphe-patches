@@ -568,6 +568,8 @@ The ID of the video you watch is sent to the Return YouTube Dislike API, and you
     <string name="morphe_navigation_bar_glass_size_height">Height</string>
     <string name="morphe_navigation_bar_glass_size_width">Maximum width</string>
     <string name="morphe_navigation_bar_glass_title">Enable glass navigation bar</string>
+    <string name="morphe_ios_theme_title">iOS theme</string>
+    <string name="morphe_ios_theme_summary">Draws the glass like the Liquid Glass of iOS, with a lens that bends the page at the edge (Android 13 and later), and shows the switches of the app like iOS switches</string>
     <string name="morphe_positive_number_invalid">Value must be a positive number</string>
     <string name="morphe_private_user_id_invalid">Private user ID must be at least 30 characters long</string>
     <string name="morphe_private_user_id_title">Your private user ID</string>
