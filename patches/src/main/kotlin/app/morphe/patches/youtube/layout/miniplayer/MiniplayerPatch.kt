@@ -140,7 +140,6 @@ val miniplayerPatch = patch(
         preferences += SwitchPreference("morphe_miniplayer_hide_title")
         preferences += SwitchPreference("morphe_miniplayer_swipe_up_expand", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_docked", summary = true)
-        preferences += SwitchPreference("morphe_miniplayer_glass", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_disable_rounded_corners")
         preferences += SwitchPreference("morphe_miniplayer_disable_drag_and_drop", summary = true)
         preferences += SwitchPreference("morphe_miniplayer_snap_to_sides", summary = true)

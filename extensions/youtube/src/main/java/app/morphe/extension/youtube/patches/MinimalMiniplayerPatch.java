@@ -114,7 +114,7 @@ public final class MinimalMiniplayerPatch {
     /**
      * Drawn as translucent glass with rounded corners, like the glass navigation bar.
      */
-    private static final boolean GLASS = ENABLED && Settings.MINIPLAYER_GLASS.get()
+    private static final boolean GLASS = ENABLED && Settings.IOS_THEME.get()
             && YouTubeGlassNavigationBar.isEnabled();
 
     /**

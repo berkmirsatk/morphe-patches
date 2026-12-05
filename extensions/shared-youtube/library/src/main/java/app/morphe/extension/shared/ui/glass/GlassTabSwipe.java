@@ -10,6 +10,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableContainer;
+import android.graphics.drawable.DrawableWrapper;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -27,12 +30,17 @@ import java.util.WeakHashMap;
 import app.morphe.extension.shared.ui.WindowTouchInterceptor;
 
 /**
- * The touch of the tab bar of iOS on the glass navigation bar: touching the bar shows a glass bubble under the
- * finger instead of the ripple of the app, and sliding the finger along the bar moves the bubble from button to
- * button, with a tick at each one. The button under the finger is selected when it is lifted.
- * <p>
+ * The touch of the tab bar of iOS on the glass navigation bar.
+ * <ul>
+ * <li>Touching the bar shows a glass bubble under the finger. The views of the app never see the touch, so none
+ * of their own effects (ripples, presses, bounces) is drawn: a tap clicks the button under the finger, and a long
+ * press long-clicks it.</li>
+ * <li>Sliding the finger along the bar moves the bubble from button to button, with a tick at each one, and the
+ * button under the finger is selected when it is lifted.</li>
+ * <li>The round accessory, the search button, is lit while it is touched and clicked when it is let go.</li>
+ * </ul>
  * The touches are seen before the views of the window ({@link WindowTouchInterceptor}), so no view of the app is
- * patched. A tap is left to the app; only a slide is kept from the views, which are told the touch was cancelled.
+ * patched.
  */
 public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler {
 
@@ -57,6 +65,17 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
          */
         @Nullable
         GlassCapsuleDrawable getGlass();
+
+        /**
+         * @return The button shown as the round accessory, such as search, or null.
+         */
+        @Nullable
+        default View getAccessoryTab() {
+            return null;
+        }
+
+        default void setAccessoryPressed(boolean pressed) {
+        }
     }
 
     private static final Set<Window> installed = Collections.newSetFromMap(new WeakHashMap<>());
@@ -87,7 +106,8 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
     }
 
     /**
-     * Takes the ripples off the buttons, as the bubble of the glass shows the touch instead.
+     * Takes the press effects off the buttons: ripples, also inside other drawables, and press animations.
+     * Called before each frame, as the app can give them back.
      */
     public static void removeRipples(@Nullable ViewGroup tabs) {
         if (tabs == null) return;
@@ -96,15 +116,12 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
         }
     }
 
-    private static final Set<View> withoutRipples = Collections.newSetFromMap(new WeakHashMap<>());
-
     private static void removeRipples(View view) {
-        if (!withoutRipples.contains(view)) {
-            if (view.getBackground() instanceof RippleDrawable) view.setBackground(null);
-            Drawable foreground = view.getForeground();
-            if (foreground instanceof RippleDrawable) view.setForeground(null);
-            withoutRipples.add(view);
-        }
+        Drawable background = view.getBackground();
+        if (background != null && holdsRipple(background)) view.setBackground(null);
+        Drawable foreground = view.getForeground();
+        if (foreground != null && holdsRipple(foreground)) view.setForeground(null);
+        if (view.getStateListAnimator() != null) view.setStateListAnimator(null);
         if (view instanceof ViewGroup group) {
             for (int i = 0, count = group.getChildCount(); i < count; i++) {
                 removeRipples(group.getChildAt(i));
@@ -112,38 +129,69 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
         }
     }
 
+    private static boolean holdsRipple(Drawable drawable) {
+        if (drawable instanceof RippleDrawable) return true;
+        if (drawable.getClass().getSimpleName().contains("Ripple")) return true;
+        if (drawable instanceof LayerDrawable layers) {
+            for (int i = 0, count = layers.getNumberOfLayers(); i < count; i++) {
+                Drawable layer = layers.getDrawable(i);
+                if (layer != null && holdsRipple(layer)) return true;
+            }
+            return false;
+        }
+        if (drawable instanceof DrawableWrapper wrapper) {
+            Drawable inner = wrapper.getDrawable();
+            return inner != null && holdsRipple(inner);
+        }
+        if (drawable instanceof DrawableContainer container
+                && container.getConstantState() instanceof DrawableContainer.DrawableContainerState state) {
+            for (Drawable child : state.getChildren()) {
+                if (child != null && holdsRipple(child)) return true;
+            }
+        }
+        return false;
+    }
+
     private final Bar host;
     private final int touchSlop;
+    private final long longPressTimeout;
     private final int[] barLocation = new int[2];
 
     private boolean tracking;
     private boolean sliding;
+    private boolean onAccessory;
+    private boolean longPressed;
     private float downX;
     private float downY;
     @Nullable
     private View lastTab;
+    @Nullable
+    private View pressedTab;
+
+    private final Runnable longPress = this::onLongPress;
 
     private GlassTabSwipe(Context context, Bar host) {
         this.host = host;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        longPressTimeout = ViewConfiguration.getLongPressTimeout();
     }
 
     @Override
     public boolean onWindowTouchEvent(WindowTouchInterceptor source, MotionEvent event) {
         try {
-            return handle(source, event);
+            return handle(event);
         } catch (Exception ex) {
             android.util.Log.e("Morphe", "Glass tab swipe failure", ex);
-            reset();
+            endTouch();
             return false;
         }
     }
 
-    private boolean handle(WindowTouchInterceptor source, MotionEvent event) {
+    private boolean handle(MotionEvent event) {
         final int action = event.getActionMasked();
 
         if (action == MotionEvent.ACTION_DOWN) {
-            reset();
+            endTouch();
             View bar = host.getBar();
             GlassCapsuleDrawable glass = host.getGlass();
             if (bar == null || glass == null || !isOnBar(bar, event)) return false;
@@ -151,10 +199,20 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
             tracking = true;
             downX = event.getRawX();
             downY = event.getRawY();
-            lastTab = findTab(event.getRawX());
-            glass.startTouch(toBarX(bar, event.getRawX()));
-            // A tap is left to the app.
-            return false;
+            View accessory = host.getAccessoryTab();
+            if (accessory != null && contains(accessory, event.getRawX(), event.getRawY())) {
+                onAccessory = true;
+                pressedTab = accessory;
+                host.setAccessoryPressed(true);
+                glass.invalidateSelf();
+            } else {
+                pressedTab = findTab(event.getRawX());
+                lastTab = pressedTab;
+                glass.startTouch(toBarX(bar, event.getRawX()));
+            }
+            bar.postDelayed(longPress, longPressTimeout);
+            // The views of the app never see the touch, so they draw none of their own effects.
+            return true;
         }
 
         if (!tracking) return false;
@@ -162,61 +220,81 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
         View bar = host.getBar();
         GlassCapsuleDrawable glass = host.getGlass();
         if (bar == null || glass == null) {
-            reset();
-            return false;
+            endTouch();
+            return true;
         }
 
         switch (action) {
             case MotionEvent.ACTION_MOVE -> {
                 final float dx = event.getRawX() - downX;
                 final float dy = event.getRawY() - downY;
-                if (!sliding) {
-                    if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
+                if (!sliding && !longPressed && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                    bar.removeCallbacks(longPress);
+                    if (!onAccessory && Math.abs(dx) > Math.abs(dy)) {
                         sliding = true;
-                        // The views had the touch until now: it is cancelled for them.
-                        MotionEvent cancel = MotionEvent.obtain(event);
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        source.dispatchToViews(cancel);
-                        cancel.recycle();
-                    } else if (Math.abs(dy) > touchSlop * 2) {
-                        // The page is scrolled, not the bar.
-                        glass.endTouch();
-                        reset();
-                        return false;
-                    } else {
-                        return false;
+                    } else if (onAccessory && !contains(pressedTab, event.getRawX(), event.getRawY())) {
+                        // Leaving the accessory lets it go without a click.
+                        host.setAccessoryPressed(false);
+                        glass.invalidateSelf();
+                        pressedTab = null;
                     }
                 }
-                glass.moveTouch(toBarX(bar, event.getRawX()));
-                View tab = findTab(event.getRawX());
-                if (tab != null && tab != lastTab) {
-                    lastTab = tab;
-                    bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (sliding) {
+                    glass.moveTouch(toBarX(bar, event.getRawX()));
+                    View tab = findTab(event.getRawX());
+                    if (tab != null && tab != lastTab) {
+                        lastTab = tab;
+                        bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    }
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP -> {
-                final boolean wasSliding = sliding;
-                View tab = wasSliding ? findTab(event.getRawX()) : null;
-                glass.endTouch();
-                reset();
-                if (wasSliding) {
-                    if (tab != null && !click(tab)) tab.performClick();
-                    return true;
+                View target = null;
+                if (!longPressed) {
+                    target = sliding ? findTab(event.getRawX()) : pressedTab;
                 }
-                return false;
+                endTouch();
+                if (target != null && !click(target)) target.performClick();
+                return true;
             }
             case MotionEvent.ACTION_CANCEL -> {
-                final boolean wasSliding = sliding;
-                glass.endTouch();
-                reset();
-                return wasSliding;
+                endTouch();
+                return true;
             }
             default -> {
-                // A second finger: the slide keeps its events.
-                return sliding;
+                // A second finger.
+                return true;
             }
         }
+    }
+
+    private void onLongPress() {
+        if (!tracking || sliding || pressedTab == null) return;
+        longPressed = true;
+        View bar = host.getBar();
+        if (bar != null) bar.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        longClick(pressedTab);
+    }
+
+    private void endTouch() {
+        View bar = host.getBar();
+        if (bar != null) bar.removeCallbacks(longPress);
+        if (tracking) {
+            GlassCapsuleDrawable glass = host.getGlass();
+            if (onAccessory) {
+                host.setAccessoryPressed(false);
+                if (glass != null) glass.invalidateSelf();
+            } else if (glass != null) {
+                glass.endTouch();
+            }
+        }
+        tracking = false;
+        sliding = false;
+        onAccessory = false;
+        longPressed = false;
+        lastTab = null;
+        pressedTab = null;
     }
 
     /**
@@ -232,10 +310,14 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
         return false;
     }
 
-    private void reset() {
-        tracking = false;
-        sliding = false;
-        lastTab = null;
+    private static boolean longClick(View view) {
+        if (view.isLongClickable() && view.performLongClick()) return true;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                if (longClick(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     private float toBarX(View bar, float rawX) {
@@ -250,25 +332,34 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
         final float y = event.getRawY() - barLocation[1];
         // The room below the buttons is left to the system gestures.
         return x >= bar.getPaddingLeft() && x <= bar.getWidth() - bar.getPaddingRight()
-                && y >= 0 && y <= bar.getHeight() - bar.getPaddingBottom();
+                && y >= bar.getPaddingTop() && y <= bar.getHeight() - bar.getPaddingBottom();
+    }
+
+    private static final int[] viewLocation = new int[2];
+
+    private static boolean contains(@Nullable View view, float rawX, float rawY) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return false;
+        view.getLocationOnScreen(viewLocation);
+        return rawX >= viewLocation[0] && rawX < viewLocation[0] + view.getWidth()
+                && rawY >= viewLocation[1] && rawY < viewLocation[1] + view.getHeight();
     }
 
     /**
-     * @return The shown button under this x, or the nearest one at the ends of the bar.
+     * @return The shown button under this x, or the nearest one at the ends of the bar. The accessory is left out.
      */
     @Nullable
     private View findTab(float rawX) {
         ViewGroup tabs = host.getTabs();
         if (tabs == null) return null;
+        View accessory = host.getAccessoryTab();
 
-        final int[] location = new int[2];
         View nearest = null;
         float nearestDistance = Float.MAX_VALUE;
         for (int i = 0, count = tabs.getChildCount(); i < count; i++) {
             View tab = tabs.getChildAt(i);
-            if (tab.getVisibility() != View.VISIBLE || tab.getWidth() <= 0) continue;
-            tab.getLocationOnScreen(location);
-            final float left = location[0];
+            if (tab == accessory || tab.getVisibility() != View.VISIBLE || tab.getWidth() <= 0) continue;
+            tab.getLocationOnScreen(viewLocation);
+            final float left = viewLocation[0];
             final float right = left + tab.getWidth();
             if (rawX >= left && rawX < right) return tab;
             final float distance = Math.min(Math.abs(rawX - left), Math.abs(rawX - right));

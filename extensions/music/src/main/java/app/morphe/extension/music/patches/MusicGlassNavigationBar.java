@@ -46,7 +46,7 @@ import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
 import app.morphe.extension.shared.ui.IosSwitches;
-import app.morphe.extension.shared.ui.glass.LiquidGlass;
+import app.morphe.extension.shared.ui.LiquidGlass;
 
 /**
  * Draws the bottom navigation bar of YouTube Music as a floating, rounded, translucent capsule,
@@ -79,7 +79,7 @@ public final class MusicGlassNavigationBar {
     public static final int[] BUTTON_ICONS = {ResourceUtils.getIdentifier(ResourceType.ID, "icon")};
     public static final int BUTTON_LABEL = ResourceUtils.getIdentifier(ResourceType.ID, "text1");
 
-    private static final boolean ENABLED = Settings.NAVIGATION_BAR_GLASS.get()
+    private static final boolean ENABLED = Settings.IOS_THEME.get()
             && !Settings.HIDE_NAVIGATION_BAR.get()
             && PIVOT_BAR != 0;
 
@@ -139,23 +139,52 @@ public final class MusicGlassNavigationBar {
     }
 
     private static void readSettings() {
-        opacityScale = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_OPACITY) / 50f;
-        rimScale = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_RIM) / 50f;
-        blurRadius = Dim.dp(SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_BLUR));
-        lightTint = Settings.NAVIGATION_BAR_GLASS_LIGHT.get();
-        albumTint = Settings.NAVIGATION_BAR_GLASS_ALBUM_TINT.get();
-        indicatorShown = !Settings.NAVIGATION_BAR_GLASS_HIDE_INDICATOR.get();
-        heightPercent = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_HEIGHT);
-        widthPercent = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_WIDTH);
-        buttonSpacing = Dim.dp(SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_BUTTON_SPACING));
+        // The glass is part of the iOS theme, which has fixed values: a nearly clear glass over a slightly blurred
+        // page, with the lens of Liquid Glass (see LiquidGlass) and the selected button in a glass bubble.
+        opacityScale = 1;
+        rimScale = 1;
+        blurRadius = Dim.dp(6);
+        lightTint = false;
+        albumTint = false;
+        indicatorShown = true;
+        heightPercent = 100;
+        widthPercent = 100;
+        buttonSpacing = Dim.dp(40);
 
-        // The iOS theme: a Liquid Glass lens over the glass, and iOS switches.
-        // The lens bends the blurred page, so the page is always blurred a little.
-        final boolean iosTheme = ENABLED && Settings.IOS_THEME.get();
-        LiquidGlass.setEnabled(iosTheme);
-        // Liquid Glass is nearly clear: the page is blurred only a little.
-        if (iosTheme) {
-            blurRadius = blurRadius <= 0 ? Dim.dp(6) : Math.min(blurRadius, Dim.dp(8));
+        LiquidGlass.setEnabled(ENABLED);
+        LiquidGlass.setAccentColor(Settings.IOS_THEME_ACCENT_COLOR.get());
+    }
+
+    private static final Map<View, Integer> tabColors = new WeakHashMap<>();
+    private static final float IOS_LABEL_SIZE = Dim.dp(10);
+
+    /**
+     * The tab bar of iOS: the selected button in the accent color, the others in the color of the text,
+     * and small labels.
+     */
+    private static void styleTabs(@Nullable ViewGroup tabs) {
+        if (tabs == null) return;
+        final int accent = LiquidGlass.getAccentColor();
+        final int normal = Utils.isDarkModeEnabled() ? Color.WHITE : Color.BLACK;
+        View selected = getSelectedTab(tabs);
+        for (int i = 0, count = tabs.getChildCount(); i < count; i++) {
+            View tab = tabs.getChildAt(i);
+            final int color = tab == selected ? accent : normal;
+            View label = tab.findViewById(BUTTON_LABEL);
+            if (label instanceof android.widget.TextView text) {
+                if (text.getCurrentTextColor() != color) text.setTextColor(color);
+                if (text.getTextSize() != IOS_LABEL_SIZE) {
+                    text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, IOS_LABEL_SIZE);
+                }
+            }
+            View icon = tab.findViewById(BUTTON_ICONS[0]);
+            if (icon instanceof android.widget.ImageView image) {
+                Integer last = tabColors.get(image);
+                if (last == null || last != color) {
+                    tabColors.put(image, color);
+                    image.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+                }
+            }
         }
     }
 
@@ -771,6 +800,7 @@ public final class MusicGlassNavigationBar {
                 ViewGroup tabs = getTabs(pivotBar);
                 if (LiquidGlass.isEnabled()) {
                     GlassTabSwipe.removeRipples(tabs);
+                    styleTabs(tabs);
                 }
                 if (GlassNavigationBarLayout.isHorizontalBottomBar(pivotBar) && hasButtons(tabs)) {
                     if (background != glass) {

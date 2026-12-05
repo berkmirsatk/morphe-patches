@@ -17,10 +17,14 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderNode;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,6 +35,7 @@ import android.widget.Switch;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -316,6 +321,11 @@ public final class IosSwitches {
      * always two thumbs wide. The knob is drawn where the place of the thumb says, see {@link IosThumb#fraction()}.
      */
     private static final float THUMB_WIDTH = SWITCH_WIDTH / 2;
+    /**
+     * The lens of the glass knob, in dp: how far the pill is moved at the rim, and how wide the rim is.
+     */
+    private static final float LENS_REFRACTION = 10;
+    private static final float LENS_DEPTH = 8;
 
     /**
      * The pill, which fades from gray to green as the knob moves across it.
@@ -424,6 +434,16 @@ public final class IosSwitches {
         private float press;
         private boolean pressed;
 
+        /**
+         * The lens of the glass knob (LiquidGlass.Lens) and the render node the pill is drawn into for it,
+         * Android 13 and later. Kept as objects so the class still loads on older versions.
+         */
+        @Nullable
+        private Object lens;
+        @Nullable
+        private Object node;
+        private final Path knobPath = new Path();
+
         IosThumb(Context context, IosTrack track) {
             density = context.getResources().getDisplayMetrics().density;
             this.track = track;
@@ -486,18 +506,27 @@ public final class IosSwitches {
             final float radius = halfHeight;
             final int alpha = track.enabled ? 255 : 160;
 
+            // The knob is clear glass while it is pressed, and while it moves across, as on iOS:
+            // the pill under it is seen through a lens.
+            final float glass = Math.max(press, (float) Math.sin(Math.PI * fraction));
+            if (glass > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && canvas.isHardwareAccelerated()) {
+                drawLens(canvas, glass, radius);
+            }
+
             // The knob turns into clear glass, and its shadow fades.
             fillPaint.setColor(Color.WHITE);
-            fillPaint.setAlpha(Math.round(alpha * (1 - press * 0.92f)));
-            if (press < 1) {
+            fillPaint.setAlpha(Math.round(alpha * (1 - glass * 0.92f)));
+            if (glass < 1) {
                 fillPaint.setShadowLayer(4 * density, 0, density,
-                        Color.argb(Math.round((dark ? 60 : 30) * (1 - press)), 0, 0, 0));
+                        Color.argb(Math.round((dark ? 60 : 30) * (1 - glass)), 0, 0, 0));
             } else {
                 fillPaint.clearShadowLayer();
             }
             canvas.drawRoundRect(knob, radius, radius, fillPaint);
 
-            if (press > 0) {
+            if (glass > 0) {
+                final float press = glass;
                 // The thickness of the glass: a soft shade inside the rim, and the rim lit from the top.
                 innerShadePaint.setColor(Color.argb(Math.round(40 * press), 0, 0, 0));
                 knob.inset(1.5f * density, 1.5f * density);
@@ -507,6 +536,52 @@ public final class IosSwitches {
                 rimPaint.setColor(Color.argb(Math.round(230 * press), 255, 255, 255));
                 knob.inset(density / 2, density / 2);
                 canvas.drawRoundRect(knob, radius, radius, rimPaint);
+            }
+        }
+
+        /**
+         * Draws the pill under the knob through a lens, inside the knob.
+         */
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private void drawLens(Canvas canvas, float glass, float radius) {
+            try {
+                final Rect trackBounds = track.getBounds();
+                if (trackBounds.isEmpty()) return;
+                LiquidGlass.Lens knobLens = lens instanceof LiquidGlass.Lens l ? l : null;
+                if (knobLens == null) {
+                    knobLens = new LiquidGlass.Lens(density);
+                    lens = knobLens;
+                }
+                RenderNode pillNode = node instanceof RenderNode n ? n : null;
+                if (pillNode == null) {
+                    pillNode = new RenderNode("IosSwitchLens");
+                    node = pillNode;
+                }
+
+                pillNode.setPosition(0, 0, trackBounds.width(), trackBounds.height());
+                RecordingCanvas recording = pillNode.beginRecording(trackBounds.width(), trackBounds.height());
+                try {
+                    recording.translate(-trackBounds.left, -trackBounds.top);
+                    track.draw(recording);
+                } finally {
+                    pillNode.endRecording();
+                }
+
+                // The knob in the coordinates of the node.
+                RectF shape = new RectF(knob);
+                shape.offset(-trackBounds.left, -trackBounds.top);
+                pillNode.setRenderEffect(knobLens.effect(shape, radius,
+                        LENS_REFRACTION * density * glass, LENS_DEPTH * density * glass, dark));
+
+                knobPath.reset();
+                knobPath.addRoundRect(knob, radius, radius, Path.Direction.CW);
+                final int save = canvas.save();
+                canvas.clipPath(knobPath);
+                canvas.translate(trackBounds.left, trackBounds.top);
+                canvas.drawRenderNode(pillNode);
+                canvas.restoreToCount(save);
+            } catch (Exception ex) {
+                android.util.Log.e("Morphe", "iOS switch lens failure", ex);
             }
         }
 

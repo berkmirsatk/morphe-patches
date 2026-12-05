@@ -29,6 +29,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.ui.LiquidGlass;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.Dim;
@@ -97,6 +98,23 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
 
         /**
+         * A second, round piece of the same glass beside the capsule, such as the search button of the tab bar
+         * of iOS. Called right after {@link #getCapsule(Rect, RectF)}.
+         *
+         * @return If there is one, set to out.
+         */
+        default boolean getAccessory(RectF capsule, RectF out) {
+            return false;
+        }
+
+        /**
+         * @return If the accessory is being touched, so it is drawn lit.
+         */
+        default boolean isAccessoryPressed() {
+            return false;
+        }
+
+        /**
          * @return The corner radius of the capsule, by default half its height.
          */
         default float getCornerRadius(RectF capsule) {
@@ -159,6 +177,9 @@ public final class GlassCapsuleDrawable extends Drawable {
 
     private final RectF capsule = new RectF();
     private final Path capsulePath = new Path();
+    private final RectF accessory = new RectF();
+    private boolean hasAccessory;
+    private final Path accessoryPath = new Path();
 
     /**
      * The blurred background of the app, drawn inside the capsule, or null if the app
@@ -590,9 +611,21 @@ public final class GlassCapsuleDrawable extends Drawable {
         try {
             host.getCapsule(getBounds(), capsule);
             if (capsule.width() <= 0 || capsule.height() <= 0) return;
+            hasAccessory = host.getAccessory(capsule, accessory) && accessory.width() > 0;
 
             final float radius = host.getCornerRadius(capsule);
             updateShaders();
+            // The path of the glass holds the accessory too, so the backdrop and the lens are drawn in both.
+            final Path glassPath;
+            if (hasAccessory) {
+                accessoryPath.reset();
+                accessoryPath.addPath(capsulePath);
+                accessoryPath.addRoundRect(accessory, accessory.height() / 2, accessory.height() / 2,
+                        Path.Direction.CW);
+                glassPath = accessoryPath;
+            } else {
+                glassPath = capsulePath;
+            }
 
             // The dark player can end above the navigation bar, so the background of the window
             // would show around the capsule, which is white with the light theme.
@@ -610,6 +643,12 @@ public final class GlassCapsuleDrawable extends Drawable {
                 shadowPaint.setAlpha(shadowAlpha / i);
                 final float shadowRadius = host.getCornerRadius(scratch);
                 canvas.drawRoundRect(scratch, shadowRadius, shadowRadius, shadowPaint);
+                if (hasAccessory) {
+                    scratch.set(accessory);
+                    scratch.inset(-i * 0.5f * STROKE_WIDTH, -i * 0.5f * STROKE_WIDTH);
+                    scratch.offset(0, i * STROKE_WIDTH);
+                    canvas.drawRoundRect(scratch, scratch.height() / 2, scratch.height() / 2, shadowPaint);
+                }
             }
 
             final boolean overBlur = appBackground != null && style != STYLE_DARK_PLAYER
@@ -637,10 +676,11 @@ public final class GlassCapsuleDrawable extends Drawable {
             } else if (style != STYLE_DARK_PLAYER) {
                 final int saveCount = canvas.save();
                 try {
-                    canvas.clipPath(capsulePath);
+                    canvas.clipPath(glassPath);
                     lensDrawn = LiquidGlass.isLensAvailable() && canvas.isHardwareAccelerated();
                     if (lensDrawn) {
-                        LiquidGlass.setPendingLens(capsule, radius, style != STYLE_LIGHT);
+                        LiquidGlass.setPendingLens(capsule, radius, style != STYLE_LIGHT,
+                                hasAccessory ? accessory : null);
                     }
                     host.drawBackdrop(canvas);
                 } finally {
@@ -651,6 +691,13 @@ public final class GlassCapsuleDrawable extends Drawable {
 
             if (Color.alpha(fillPaint.getColor()) != 0) {
                 canvas.drawRoundRect(capsule, radius, radius, fillPaint);
+                if (hasAccessory) {
+                    canvas.drawRoundRect(accessory, accessory.height() / 2, accessory.height() / 2, fillPaint);
+                }
+            }
+            if (hasAccessory && host.isAccessoryPressed()) {
+                bubbleFillPaint.setColor(withAlpha(Color.WHITE, style == STYLE_LIGHT ? 0.30f : 0.14f));
+                canvas.drawRoundRect(accessory, accessory.height() / 2, accessory.height() / 2, bubbleFillPaint);
             }
             if (!lensDrawn) {
                 canvas.drawRoundRect(capsule, radius, radius, sheenPaint);

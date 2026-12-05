@@ -174,7 +174,7 @@ public final class NavigationBarPatch {
     private static final NavigationBarStyle NAVIGATION_BAR_STYLE = !isPatchIncluded()
             ? NavigationBarStyle.DEFAULT
             : Settings.NAVIGATION_BAR_STYLE.get() == NavigationBarStyle.DEFAULT
-                    && Settings.NAVIGATION_BAR_GLASS.get() && !Settings.HIDE_NAVIGATION_BAR.get()
+                    && Settings.IOS_THEME.get() && !Settings.HIDE_NAVIGATION_BAR.get()
                     ? NavigationBarStyle.TRANSLUCENT
                     : Settings.NAVIGATION_BAR_STYLE.get();
 
@@ -187,7 +187,7 @@ public final class NavigationBarPatch {
      * where the window is drawn behind them, see {@link #isNavigationBarBehindSystemButtons(boolean)}.
      */
     private static final boolean PAGES_BEHIND_GLASS_NAVIGATION_BAR = isPatchIncluded()
-            && Settings.NAVIGATION_BAR_GLASS.get() && !Settings.HIDE_NAVIGATION_BAR.get()
+            && Settings.IOS_THEME.get() && !Settings.HIDE_NAVIGATION_BAR.get()
             && NAVIGATION_BAR_STYLE != NavigationBarStyle.OPAQUE;
 
     private static final boolean NARROW_NAVIGATION_BUTTONS = Settings.NARROW_NAVIGATION_BUTTONS.get();
@@ -1388,7 +1388,9 @@ public final class NavigationBarPatch {
     }
 
     // Navigation search and settings button
-    private static final boolean SHOW_SEARCH_BUTTON = Settings.SHOW_SEARCH_BUTTON.get();
+    // The iOS theme shows search as a separate round glass button at the end of the tab bar.
+    private static final boolean IOS_SEARCH_BUTTON = Settings.IOS_THEME.get() && !Settings.HIDE_NAVIGATION_BAR.get();
+    private static final boolean SHOW_SEARCH_BUTTON = Settings.SHOW_SEARCH_BUTTON.get() || IOS_SEARCH_BUTTON;
 
     private static volatile WeakReference<TextView> searchQueryRef = new WeakReference<>(null);
 
@@ -1765,6 +1767,15 @@ public final class NavigationBarPatch {
             if (id != null) buttons.add(id);
         }
         navigationButtons = buttons;
+
+        // The iOS theme: search is the last button, the separate round button of the tab bar.
+        if (IOS_SEARCH_BUTTON && pivotBarRenderer != null) {
+            final int searchIndex = newList.indexOf(pivotBarRenderer);
+            if (searchIndex >= 0 && searchIndex != newList.size() - 1) {
+                newList.remove(searchIndex);
+                newList.add(pivotBarRenderer);
+            }
+        }
 
         return newList;
     }

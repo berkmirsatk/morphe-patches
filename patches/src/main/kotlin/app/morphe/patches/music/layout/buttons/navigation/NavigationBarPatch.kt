@@ -33,7 +33,9 @@ import app.morphe.patches.music.misc.settings.settingsPatch
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import app.morphe.patches.music.shared.MUSIC_PLAYBACK_CONTROLS_TIME_BAR_CLASS_TYPE
 import app.morphe.patches.shared.misc.fix.proto.fixProtoLibraryPatch
+import app.morphe.patches.shared.misc.settings.preference.InputType
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.TextPreference
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import app.morphe.util.findInstructionIndicesReversedOrThrow
@@ -85,54 +87,18 @@ val navigationBarPatch = patch(
                     SwitchPreference("morphe_music_show_navigation_bar_settings_button_type", titleKey = "morphe_show_settings_button_type_title", summary = true),
                     SwitchPreference("morphe_music_hide_navigation_bar", titleKey = "morphe_hide_navigation_bar_title"),
                     SwitchPreference("morphe_music_hide_navigation_bar_labels", titleKey = "morphe_hide_navigation_button_labels_title"),
-                    SwitchPreference("morphe_music_navigation_bar_glass", titleKey = "morphe_navigation_bar_glass_title", summary = true),
-                    // Height, width, button spacing, opacity and rim brightness, with a preview.
-                    NonInteractivePreference(
-                        key = "morphe_music_navigation_bar_glass_height",
-                        titleKey = "morphe_music_navigation_bar_glass_size_title",
-                        summaryKey = "morphe_music_navigation_bar_glass_size_summary",
-                        tag = "app.morphe.extension.music.settings.preference.MusicGlassNavigationBarPreference",
-                        selectable = true
-                    ),
-                    NonInteractivePreference(
-                        key = "morphe_music_navigation_bar_glass_blur",
-                        tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-                    ),
-                    SwitchPreference("morphe_music_navigation_bar_glass_light", summary = true),
-                    SwitchPreference("morphe_music_navigation_bar_glass_album_tint", summary = true),
-                    SwitchPreference("morphe_music_navigation_bar_glass_hide_indicator", summary = true),
-                    SwitchPreference("morphe_music_ios_theme", titleKey = "morphe_ios_theme_title", summaryKey = "morphe_ios_theme_summary"),
                 )
             )
         )
 
-        PreferenceScreen.MINIPLAYER.addPreferences(
-            SwitchPreference("morphe_music_miniplayer_glass", summary = true),
-            // Corner radius, artwork padding, rim brightness and opacity, with a preview.
-            NonInteractivePreference(
-                key = "morphe_music_miniplayer_glass_corner_radius",
-                titleKey = "morphe_music_miniplayer_glass_style_title",
-                summaryKey = "morphe_music_miniplayer_glass_style_summary",
-                tag = "app.morphe.extension.music.settings.preference.MusicGlassMiniplayerPreference",
-                selectable = true
+        // The iOS theme: the glass navigation bar, the glass miniplayer and the glass menus, in one setting.
+        PreferenceScreen.APPEARANCE.addPreferences(
+            SwitchPreference("morphe_ios_theme", summary = true),
+            TextPreference(
+                "morphe_ios_theme_accent_color",
+                tag = "app.morphe.extension.shared.settings.preference.ColorPickerPreference",
+                inputType = InputType.TEXT_CAP_CHARACTERS
             ),
-            NonInteractivePreference(
-                key = "morphe_music_miniplayer_glass_blur",
-                titleKey = "morphe_music_navigation_bar_glass_blur_title",
-                tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-            ),
-            SwitchPreference(
-                "morphe_music_miniplayer_glass_light",
-                titleKey = "morphe_music_navigation_bar_glass_light_title",
-                summary = true
-            ),
-            SwitchPreference(
-                "morphe_music_miniplayer_glass_album_tint",
-                titleKey = "morphe_music_navigation_bar_glass_album_tint_title",
-                summary = true
-            ),
-            SwitchPreference("morphe_music_miniplayer_glass_spinning_artwork", summary = true),
-            SwitchPreference("morphe_music_miniplayer_glass_hide_progress_bar", summary = true),
         )
 
         addSetPlaybackStateHook(

@@ -51,18 +51,7 @@ internal fun glassMenusPatch(
     )
 
     execute {
-        preferenceScreen.addPreferences(
-            PreferenceScreenPreference(
-                key = "morphe_glass_menus_screen",
-                sorting = Sorting.UNSORTED,
-                preferences = setOf(
-                    SwitchPreference("morphe_glass_menus", summary = true),
-                    NonInteractivePreference(key = "morphe_glass_menus_opacity", titleKey = "morphe_glass_opacity_title", tag = SEEKBAR_PREFERENCE),
-                    NonInteractivePreference(key = "morphe_glass_menus_blur", tag = SEEKBAR_PREFERENCE),
-                    NonInteractivePreference(key = "morphe_glass_menus_dim", tag = SEEKBAR_PREFERENCE),
-                ),
-            ),
-        )
+        // The glass menus are part of the iOS theme, which has no settings of its own for them.
 
         // Bottom sheets: every bottom sheet dialog of the app, when it is attached to its window.
         BottomSheetDialogOnAttachedToWindowFingerprint.method.addInstruction(

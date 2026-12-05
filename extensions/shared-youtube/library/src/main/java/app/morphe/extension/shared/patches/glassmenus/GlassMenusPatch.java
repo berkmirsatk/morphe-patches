@@ -181,19 +181,20 @@ public final class GlassMenusPatch {
     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean isEnabled() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SharedYouTubeSettings.GLASS_MENUS.get();
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SharedYouTubeSettings.IOS_THEME.get();
     }
 
     private static int opacityPercent() {
-        return SeekBarPreference.clampToRange(SharedYouTubeSettings.GLASS_MENUS_OPACITY);
+        // The glass menus are part of the iOS theme, which has fixed values.
+        return 35;
     }
 
     private static int blurRadiusPx() {
-        return Dim.dp(SeekBarPreference.clampToRange(SharedYouTubeSettings.GLASS_MENUS_BLUR));
+        return Dim.dp(20);
     }
 
     private static float dimAmount() {
-        return SeekBarPreference.clampToRange(SharedYouTubeSettings.GLASS_MENUS_DIM) / 100f;
+        return 0.15f;
     }
 
     /**

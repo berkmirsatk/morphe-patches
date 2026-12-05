@@ -77,7 +77,7 @@ public final class MusicGlassMiniplayer {
     public interface TimeBar {
     }
 
-    static final boolean ENABLED = Settings.MINIPLAYER_GLASS.get() && MINI_PLAYER != 0;
+    static final boolean ENABLED = Settings.IOS_THEME.get() && MINI_PLAYER != 0;
 
     /**
      * The least room between the buttons and the end of the card.
@@ -151,15 +151,15 @@ public final class MusicGlassMiniplayer {
     }
 
     private static void readSettings() {
-        opacityScale = SeekBarPreference.clampToRange(Settings.MINIPLAYER_GLASS_OPACITY) / 50f;
-        rimScale = SeekBarPreference.clampToRange(Settings.MINIPLAYER_GLASS_RIM) / 50f;
-        blurRadius = Dim.dp(SeekBarPreference.clampToRange(Settings.MINIPLAYER_GLASS_BLUR));
-        lightTint = Settings.MINIPLAYER_GLASS_LIGHT.get();
-        albumTint = Settings.MINIPLAYER_GLASS_ALBUM_TINT.get();
-        spinningArtwork = Settings.MINIPLAYER_GLASS_SPINNING_ARTWORK.get();
-        progressBarShown = !Settings.MINIPLAYER_GLASS_HIDE_PROGRESS_BAR.get();
-        cornerRadius = Dim.dp(SeekBarPreference.clampToRange(Settings.MINIPLAYER_GLASS_CORNER_RADIUS));
-        artworkPadding = Dim.dp(SeekBarPreference.clampToRange(Settings.MINIPLAYER_GLASS_ARTWORK_PADDING));
+        opacityScale = 1f;
+        rimScale = 1f;
+        blurRadius = Dim.dp(6);
+        lightTint = false;
+        albumTint = false;
+        spinningArtwork = false;
+        progressBarShown = true;
+        cornerRadius = Dim.dp(28);
+        artworkPadding = Dim.dp(8);
     }
 
     /**

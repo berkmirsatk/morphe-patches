@@ -4,8 +4,9 @@
  * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
  */
 
-package app.morphe.extension.shared.ui.glass;
+package app.morphe.extension.shared.ui;
 
+import android.graphics.Color;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
@@ -20,8 +21,8 @@ import androidx.annotation.RequiresApi;
  * and the rim catches a light from the top left. Drawn by a runtime shader (AGSL), Android 13 and later,
  * over the blur of {@link GlassBackdrop}.
  * <p>
- * {@link GlassCapsuleDrawable} sets the capsule right before it asks its host to draw the backdrop
- * ({@link #setPendingLens}), so every host that draws a {@link GlassBackdrop} gets the lens with no change of its own.
+ * The glass capsule drawable sets the capsule right before it asks its host to draw the backdrop
+ * ({@link #setPendingLens}), so every host that draws a glass backdrop gets the lens with no change of its own.
  */
 public final class LiquidGlass {
 
@@ -49,26 +50,58 @@ public final class LiquidGlass {
     }
 
     /**
+     * iOS blue.
+     */
+    public static final int DEFAULT_ACCENT_COLOR = Color.rgb(0, 122, 255);
+
+    private static volatile int accentColor = DEFAULT_ACCENT_COLOR;
+
+    /**
+     * @param color A color such as #007AFF, or anything else for iOS blue.
+     */
+    public static void setAccentColor(@Nullable String color) {
+        int parsed = DEFAULT_ACCENT_COLOR;
+        try {
+            if (color != null && !color.isEmpty()) parsed = Color.parseColor(color.trim());
+        } catch (IllegalArgumentException ignored) {
+        }
+        accentColor = parsed | 0xFF000000;
+    }
+
+    /**
+     * @return The accent color of the iOS theme: the selected tab of the tab bar.
+     */
+    public static int getAccentColor() {
+        return accentColor;
+    }
+
+    /**
      * The capsule of the backdrop drawn next, in the coordinates of the view the glass is the background of.
      * Only set on the main thread while {@link GlassCapsuleDrawable} draws.
      */
     private static final RectF pendingCapsule = new RectF();
+    /**
+     * A second shape of the same glass, such as the round search button beside the tab bar, or empty.
+     */
+    private static final RectF pendingAccessory = new RectF();
     private static float pendingRadius;
     private static boolean pendingDark;
     private static boolean pendingSet;
 
-    static void setPendingLens(RectF capsule, float radius, boolean dark) {
+    public static void setPendingLens(RectF capsule, float radius, boolean dark, @Nullable RectF accessory) {
         pendingCapsule.set(capsule);
+        if (accessory == null) pendingAccessory.setEmpty();
+        else pendingAccessory.set(accessory);
         pendingRadius = radius;
         pendingDark = dark;
         pendingSet = true;
     }
 
-    static void clearPendingLens() {
+    public static void clearPendingLens() {
         pendingSet = false;
     }
 
-    static boolean hasPendingLens() {
+    public static boolean hasPendingLens() {
         return pendingSet && isLensAvailable();
     }
 
@@ -94,6 +127,7 @@ public final class LiquidGlass {
             uniform shader content;
             uniform float4 rect;
             uniform float radius;
+            uniform float4 rect2;
             uniform float refraction;
             uniform float depth;
             uniform float dispersion;
@@ -105,21 +139,29 @@ public final class LiquidGlass {
                 return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
             }
 
-            half4 main(float2 coord) {
-                float2 center = (rect.xy + rect.zw) * 0.5;
+            // The distance to the edge of the glass: the capsule, and the round accessory if it has a size.
+            float sdGlass(float2 c) {
                 float2 halfSize = (rect.zw - rect.xy) * 0.5;
-                float r = min(radius, min(halfSize.x, halfSize.y));
-                float2 p = coord - center;
-                float d = sdRoundRect(p, halfSize, r);
+                float d = sdRoundRect(c - (rect.xy + rect.zw) * 0.5, halfSize, min(radius, min(halfSize.x, halfSize.y)));
+                if (rect2.z > rect2.x) {
+                    float2 halfSize2 = (rect2.zw - rect2.xy) * 0.5;
+                    float r2 = min(halfSize2.x, halfSize2.y);
+                    d = min(d, sdRoundRect(c - (rect2.xy + rect2.zw) * 0.5, halfSize2, r2));
+                }
+                return d;
+            }
+
+            half4 main(float2 coord) {
+                float d = sdGlass(coord);
                 if (d > 0.0) {
                     return content.eval(coord);
                 }
 
-                // The normal of the edge points out of the capsule.
+                // The normal of the edge points out of the glass.
                 float2 e = float2(1.0, 0.0);
                 float2 n = float2(
-                    sdRoundRect(p + e.xy, halfSize, r) - sdRoundRect(p - e.xy, halfSize, r),
-                    sdRoundRect(p + e.yx, halfSize, r) - sdRoundRect(p - e.yx, halfSize, r));
+                    sdGlass(coord + e.xy) - sdGlass(coord - e.xy),
+                    sdGlass(coord + e.yx) - sdGlass(coord - e.yx));
                 n = n / max(length(n), 0.0001);
 
                 // 0 deep inside, 1 at the edge, with the round profile of a lens rim.
@@ -152,22 +194,27 @@ public final class LiquidGlass {
      * The lens of one backdrop, made again only when the capsule changes.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    static final class Lens {
+    public static final class Lens {
         private final RuntimeShader shader = new RuntimeShader(LENS_SHADER);
         private final float density;
 
         private final RectF lastCapsule = new RectF();
+        private final RectF lastAccessory = new RectF();
         private float lastRadius = -1;
         private boolean lastDark;
         @Nullable
         private RenderEffect effect;
 
-        Lens(float density) {
+        public Lens(float density) {
             this.density = density;
-            shader.setFloatUniform("refraction", REFRACTION_DP * density);
-            shader.setFloatUniform("depth", DEPTH_DP * density);
+            setStrength(REFRACTION_DP * density, DEPTH_DP * density);
             shader.setFloatUniform("dispersion", DISPERSION);
             shader.setFloatUniform("rim", RIM_DP * density);
+        }
+
+        private void setStrength(float refraction, float depth) {
+            shader.setFloatUniform("refraction", refraction);
+            shader.setFloatUniform("depth", Math.max(depth, 0.001f));
         }
 
         /**
@@ -175,17 +222,21 @@ public final class LiquidGlass {
          * @return The effect of the pending capsule, or null if it did not change since the last call.
          */
         @Nullable
-        RenderEffect update(RenderEffect blur, boolean blurChanged) {
+        public RenderEffect update(RenderEffect blur, boolean blurChanged) {
             final RectF capsule = pendingCapsule;
             if (!blurChanged && effect != null && capsule.equals(lastCapsule)
+                    && pendingAccessory.equals(lastAccessory)
                     && pendingRadius == lastRadius && pendingDark == lastDark) {
                 return null;
             }
             lastCapsule.set(capsule);
+            lastAccessory.set(pendingAccessory);
             lastRadius = pendingRadius;
             lastDark = pendingDark;
 
             shader.setFloatUniform("rect", capsule.left, capsule.top, capsule.right, capsule.bottom);
+            shader.setFloatUniform("rect2", pendingAccessory.left, pendingAccessory.top,
+                    pendingAccessory.right, pendingAccessory.bottom);
             shader.setFloatUniform("radius", pendingRadius);
             shader.setFloatUniform("dark", pendingDark ? 1 : 0);
             // The lens bends the blurred content: the blur is drawn first.
@@ -194,7 +245,22 @@ public final class LiquidGlass {
             return effect;
         }
 
-        void reset() {
+        /**
+         * A lens of its own size, such as the knob of a switch, over sharp content.
+         *
+         * @param refraction How far the content is moved at the edge, in pixels.
+         * @param depth      How far from the edge the rim reaches, in pixels.
+         */
+        public RenderEffect effect(RectF shape, float radius, float refraction, float depth, boolean dark) {
+            setStrength(refraction, depth);
+            shader.setFloatUniform("rect", shape.left, shape.top, shape.right, shape.bottom);
+            shader.setFloatUniform("rect2", 0, 0, 0, 0);
+            shader.setFloatUniform("radius", radius);
+            shader.setFloatUniform("dark", dark ? 1 : 0);
+            return RenderEffect.createRuntimeShaderEffect(shader, "content");
+        }
+
+        public void reset() {
             effect = null;
         }
     }

@@ -36,7 +36,9 @@ import app.morphe.patches.shared.misc.fix.proto.mutableCopyMethodRef
 import app.morphe.patches.shared.misc.fix.proto.parseByteArrayMethodRef
 import app.morphe.patches.shared.misc.fix.proto.parseByteArrayWithRegistryMethodRef
 import app.morphe.patches.shared.misc.settings.preference.ListPreference
+import app.morphe.patches.shared.misc.settings.preference.InputType
 import app.morphe.patches.shared.misc.settings.preference.NonInteractivePreference
+import app.morphe.patches.shared.misc.settings.preference.TextPreference
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference
 import app.morphe.patches.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
@@ -266,32 +268,21 @@ val navigationBarPatch = patch(
             SwitchPreference("morphe_hide_navigation_new_content_dot"),
             SwitchPreference("morphe_navigation_bar_animations", summary = true),
             ListPreference("morphe_navigation_bar_style"),
-            SwitchPreference("morphe_navigation_bar_glass", summary = true),
-            NonInteractivePreference(
-                key = "morphe_navigation_bar_glass_opacity",
-                titleKey = "morphe_glass_opacity_title",
-                tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-            ),
-            SwitchPreference("morphe_navigation_bar_glass_round", summary = true),
-            SwitchPreference("morphe_navigation_bar_glass_edge", summary = true),
-            SwitchPreference("morphe_ios_theme", summary = true),
-            NonInteractivePreference(
-                key = "morphe_navigation_bar_glass_bottom_margin",
-                tag = "app.morphe.extension.shared.settings.preference.SeekBarPreference"
-            ),
-            // Height, width and button spacing, with a preview.
-            NonInteractivePreference(
-                key = "morphe_navigation_bar_glass_height",
-                titleKey = "morphe_navigation_bar_glass_size_title",
-                summaryKey = "morphe_navigation_bar_glass_size_summary",
-                tag = "app.morphe.extension.youtube.settings.preference.YouTubeGlassNavigationBarPreference",
-                selectable = true
-            )
         )
 
         if (is_20_31_or_greater) {
             navPreferences += SwitchPreference("morphe_disable_auto_hide_navigation_bar", summary = true)
         }
+
+        // The iOS theme: the glass navigation bar, the glass miniplayer and the glass menus, in one setting.
+        PreferenceScreen.APPEARANCE.addPreferences(
+            SwitchPreference("morphe_ios_theme", summary = true),
+            TextPreference(
+                "morphe_ios_theme_accent_color",
+                tag = "app.morphe.extension.shared.settings.preference.ColorPickerPreference",
+                inputType = InputType.TEXT_CAP_CHARACTERS
+            ),
+        )
 
         PreferenceScreen.NAVIGATION.addPreferences(
             PreferenceScreenPreference(

@@ -158,6 +158,10 @@ public class SharedYouTubeSettings extends BaseSettings {
     public static final StringSetting APP_REFRESH_RATE = new StringSetting("morphe_app_refresh_rate", "DEFAULT", true);
     public static final EnumSetting<AppRefreshType> APP_REFRESH_RATE_TYPE = new EnumSetting<>("morphe_app_refresh_rate_type", AppRefreshType.ALWAYS, true, new RefreshRateType());
 
+    // iOS theme: the glass navigation bar, the glass miniplayer and the glass menus, with an accent color.
+    public static final BooleanSetting IOS_THEME = new BooleanSetting("morphe_ios_theme", FALSE, true);
+    public static final StringSetting IOS_THEME_ACCENT_COLOR = new StringSetting("morphe_ios_theme_accent_color", "#007AFF", true, parent(IOS_THEME));
+
     // Glass menus
     public static final BooleanSetting GLASS_MENUS = new BooleanSetting("morphe_glass_menus", FALSE, false, new GlassMenusAvailability());
     public static final IntegerSetting GLASS_MENUS_OPACITY = new IntegerSetting("morphe_glass_menus_opacity", 30, false, parentsAll(parent(GLASS_MENUS), new GlassMenusAvailability()));

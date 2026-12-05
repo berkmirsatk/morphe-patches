@@ -527,12 +527,12 @@ public final class MiniplayerPatch {
         public boolean isAvailable() {
             MiniplayerType type = Settings.MINIPLAYER_TYPE.get();
             return (type == MINIMAL_BAR || type == MINIMAL_BAR_2)
-                    && Settings.NAVIGATION_BAR_GLASS.get();
+                    && Settings.IOS_THEME.get();
         }
 
         @Override
         public List<Setting<?>> getParentSettings() {
-            return List.of(Settings.MINIPLAYER_TYPE, Settings.NAVIGATION_BAR_GLASS);
+            return List.of(Settings.MINIPLAYER_TYPE, Settings.IOS_THEME);
         }
     }
 

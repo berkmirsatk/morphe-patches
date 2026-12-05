@@ -39,7 +39,7 @@ import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassViewsBehind;
 import app.morphe.extension.shared.ui.IosSwitches;
-import app.morphe.extension.shared.ui.glass.LiquidGlass;
+import app.morphe.extension.shared.ui.LiquidGlass;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
@@ -65,8 +65,7 @@ public final class YouTubeGlassNavigationBar {
     /**
      * The opaque style wins if both are turned on.
      */
-    private static final boolean ENABLED = Settings.NAVIGATION_BAR_GLASS.get()
-            && Settings.NAVIGATION_BAR_STYLE.get() != NavigationBarStyle.OPAQUE
+    private static final boolean ENABLED = Settings.IOS_THEME.get()
             && !Settings.HIDE_NAVIGATION_BAR.get()
             && PIVOT_BAR != 0;
 
@@ -92,10 +91,11 @@ public final class YouTubeGlassNavigationBar {
     /**
      * The iOS theme: a Liquid Glass lens over the glass, and iOS switches.
      */
-    private static final boolean IOS_THEME = ENABLED && Settings.IOS_THEME.get();
+    private static final boolean IOS_THEME = ENABLED;
 
     static {
         LiquidGlass.setEnabled(IOS_THEME);
+        LiquidGlass.setAccentColor(Settings.IOS_THEME_ACCENT_COLOR.get());
         if (ENABLED) {
             NavigationBar.addOnNavigationButtonChangedListener(button -> {
                 selectedButton = button;
@@ -132,7 +132,7 @@ public final class YouTubeGlassNavigationBar {
      */
     public static float getCornerRadiusFraction() {
         // The tab bar of iOS is a full pill.
-        return Settings.NAVIGATION_BAR_GLASS_ROUND.get() || Settings.IOS_THEME.get() ? 0.5f : 0.3f;
+        return 0.5f;
     }
 
     private static final float CORNER_RADIUS_FRACTION = getCornerRadiusFraction();
@@ -142,14 +142,14 @@ public final class YouTubeGlassNavigationBar {
      * Also used by the preview in the settings.
      */
     public static float getRimScale() {
-        return Settings.NAVIGATION_BAR_GLASS_EDGE.get() ? 1 : 0;
+        return 1;
     }
 
     /**
      * Room added between the bottom of the capsule and the system navigation buttons, gesture handle
      * or bottom of the screen, so the capsule floats higher.
      */
-    private static final int BOTTOM_MARGIN = Dim.dp(SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_BOTTOM_MARGIN));
+    private static final int BOTTOM_MARGIN = Dim.dp(4);
 
     /**
      * The rooms below the buttons last returned by {@link #getFloatingRoom(View, int)} with the bottom margin,
@@ -168,23 +168,23 @@ public final class YouTubeGlassNavigationBar {
      * How opaque the glass is, from the opacity slider. Every alpha is scaled by it: 50 keeps the
      * default alphas, 0 is fully clear and 100 doubles them. The slider is at 20 by default, a clear glass.
      */
-    private static final float OPACITY_SCALE = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_OPACITY) / 50f;
+    private static final float OPACITY_SCALE = 1f;
 
     /**
      * Height of the capsule, in percent of the height the app gives the bar
      * or of the height its buttons need, if they need more.
      */
-    private static final int HEIGHT_PERCENT = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_HEIGHT);
+    private static final int HEIGHT_PERCENT = 100;
 
     /**
      * The most width of the capsule, in percent of the width of the bar.
      */
-    private static final int WIDTH_PERCENT = SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_WIDTH);
+    private static final int WIDTH_PERCENT = 100;
 
     /**
      * Room between the content (icon and label) of two buttons.
      */
-    private static final int BUTTON_SPACING = Dim.dp(SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_BUTTON_SPACING));
+    private static final int BUTTON_SPACING = Dim.dp(40);
 
     /**
      * Views of a button that hold its content, the icon and the label. Other views of the button,
@@ -490,7 +490,8 @@ public final class YouTubeGlassNavigationBar {
     public static final class GlassAvailability implements Setting.Availability {
         @Override
         public boolean isAvailable() {
-            return Settings.NAVIGATION_BAR_STYLE.get() != NavigationBarStyle.OPAQUE;
+            // The glass is part of the iOS theme, whatever the style of the navigation bar.
+            return true;
         }
     }
 
@@ -579,6 +580,7 @@ public final class YouTubeGlassNavigationBar {
                     if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
                         GlassTabSwipe.removeRipples(tabs);
+                        styleTabs(pivotBar, tabs, capsuleHost);
                     }
 
                     // Without system navigation buttons, the app never sets the room below the buttons,
@@ -692,6 +694,95 @@ public final class YouTubeGlassNavigationBar {
     private static final float IOS_BLUR_RADIUS = Dim.dp(6);
 
     /**
+     * Room between the capsule and the round search button, as in the tab bar of iOS.
+     */
+    private static final int ACCESSORY_GAP = Dim.dp(10);
+
+    private static volatile boolean accessoryPressed;
+
+    /**
+     * @return The search button of the iOS theme, if it is the last shown button of the bar.
+     */
+    @Nullable
+    private static View getSearchTab() {
+        if (!IOS_THEME) return null;
+        WeakReference<View> reference;
+        synchronized (tabViews) {
+            reference = tabViews.get(NavigationButton.SEARCH);
+        }
+        View search = reference == null ? null : reference.get();
+        if (search == null || search.getVisibility() != View.VISIBLE
+                || !(search.getParent() instanceof ViewGroup tabs)) return null;
+        for (int i = tabs.getChildCount() - 1; i >= 0; i--) {
+            View child = tabs.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            return child == search ? search : null;
+        }
+        return null;
+    }
+
+    private static final Map<View, Integer> tabColors = new WeakHashMap<>();
+
+    /**
+     * The tab bar of iOS: the selected button in the accent color and the others in the color of the text,
+     * small labels, and search as a round button of its own, without its label, in the middle of its glass.
+     */
+    private static void styleTabs(View pivotBar, ViewGroup tabs, CapsuleHost capsuleHost) {
+        final int accent = LiquidGlass.getAccentColor();
+        final int normal = ShortsPlayerState.isOpen() || Utils.isDarkModeEnabled()
+                ? android.graphics.Color.WHITE
+                : android.graphics.Color.BLACK;
+        View selected = getSelectedTabView();
+        View search = getSearchTab();
+
+        for (int i = 0, count = tabs.getChildCount(); i < count; i++) {
+            View tab = tabs.getChildAt(i);
+            final boolean isSearch = tab == search;
+            final int color = tab == selected && !isSearch ? accent : normal;
+
+            View label = tab.findViewById(BUTTON_LABEL);
+            if (label instanceof android.widget.TextView text) {
+                if (isSearch) {
+                    if (text.getVisibility() != View.GONE) text.setVisibility(View.GONE);
+                } else {
+                    if (text.getCurrentTextColor() != color) text.setTextColor(color);
+                    if (text.getTextSize() != IOS_LABEL_SIZE) {
+                        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, IOS_LABEL_SIZE);
+                    }
+                }
+            }
+            // The icon, not the picture of the account of the You button.
+            View icon = tab.findViewById(BUTTON_ICONS[1]);
+            if (icon instanceof android.widget.ImageView image) {
+                Integer last = tabColors.get(image);
+                if (last == null || last != color) {
+                    tabColors.put(image, color);
+                    image.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+                }
+            }
+            if (!isSearch && tab.getTranslationX() != 0) tab.setTranslationX(0);
+        }
+
+        // The search button is moved into the middle of its round glass.
+        if (search != null) {
+            Rect bounds = new Rect(0, 0, pivotBar.getWidth(), pivotBar.getHeight());
+            RectF capsule = new RectF();
+            capsuleHost.getCapsule(bounds, capsule);
+            RectF circle = new RectF();
+            if (capsuleHost.getAccessory(capsule, circle)) {
+                final float searchCenter = tabs.getLeft() + tabs.getTranslationX()
+                        + search.getLeft() + search.getWidth() / 2f;
+                final float translation = circle.centerX() - searchCenter;
+                if (Math.abs(search.getTranslationX() - translation) > 0.5f) {
+                    search.setTranslationX(translation);
+                }
+            }
+        }
+    }
+
+    private static final float IOS_LABEL_SIZE = Dim.dp(10);
+
+    /**
      * The touch of the iOS theme: a glass bubble under the finger, and sliding between the buttons.
      */
     private static final GlassTabSwipe.Bar IOS_TOUCH = new GlassTabSwipe.Bar() {
@@ -714,6 +805,17 @@ public final class YouTubeGlassNavigationBar {
             View bar = currentPivotBar.get();
             GlassCapsuleDrawable glass = currentDrawable.get();
             return bar != null && glass != null && bar.getBackground() == glass ? glass : null;
+        }
+
+        @Nullable
+        @Override
+        public View getAccessoryTab() {
+            return getSearchTab();
+        }
+
+        @Override
+        public void setAccessoryPressed(boolean pressed) {
+            accessoryPressed = pressed;
         }
     };
 
@@ -766,7 +868,33 @@ public final class YouTubeGlassNavigationBar {
                 left = Math.max(left, tabs.getLeft() + tabs.getTranslationX());
                 right = Math.min(right, tabs.getRight() + tabs.getTranslationX());
             }
+            // The iOS theme: search is a round button of the same glass after the capsule, see styleTabs.
+            hasAccessory = false;
+            View search = getSearchTab();
+            if (search != null && search.getParent() instanceof View tabs && tabs.getParent() == host) {
+                final float searchLeft = tabs.getLeft() + tabs.getTranslationX() + search.getLeft();
+                final float height = bottom - (bounds.top + capsuleTop);
+                right = Math.min(right, searchLeft);
+                accessory.set(right + ACCESSORY_GAP, bounds.top + capsuleTop,
+                        right + ACCESSORY_GAP + height, bottom);
+                hasAccessory = right > left;
+            }
             capsule.set(left, bounds.top + capsuleTop, right, bottom);
+        }
+
+        private final RectF accessory = new RectF();
+        private boolean hasAccessory;
+
+        @Override
+        public boolean getAccessory(RectF capsule, RectF out) {
+            if (!hasAccessory) return false;
+            out.set(accessory);
+            return true;
+        }
+
+        @Override
+        public boolean isAccessoryPressed() {
+            return accessoryPressed;
         }
 
         @Nullable
