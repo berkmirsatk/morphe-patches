@@ -115,6 +115,13 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
 
         /**
+         * @return If the host lays the buttons out itself, set to the place of the selected button.
+         */
+        default boolean getSelectedSlot(RectF out) {
+            return false;
+        }
+
+        /**
          * @return The corner radius of the capsule, by default half its height.
          */
         default float getCornerRadius(RectF capsule) {
@@ -267,7 +274,13 @@ public final class GlassCapsuleDrawable extends Drawable {
     private float pressValue;
     private final Paint bubbleRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bubbleFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final float BUBBLE_GROWTH = Dim.dp(6);
+    private static final float BUBBLE_GROWTH = Dim.dp(10);
+    /**
+     * How far the bubble reaches out of the top and the bottom of the capsule, as on iOS. The host leaves room
+     * above the capsule for it.
+     */
+    public static final float BUBBLE_OVERFLOW = Dim.dp(8);
+    private final Path bubblePath = new Path();
     private static final long PRESS_ANIMATION_MILLISECONDS = 160;
 
     private float lastIndicatorLeft;
@@ -651,6 +664,16 @@ public final class GlassCapsuleDrawable extends Drawable {
                 }
             }
 
+            computeIndicator();
+            final Path backdropPath;
+            if (indicatorValid && pressProgress() > 0 && LiquidGlass.isLensAvailable()) {
+                bubblePath.reset();
+                bubblePath.addPath(glassPath);
+                bubblePath.addRoundRect(indicatorRect, indicatorRadius, indicatorRadius, Path.Direction.CW);
+                backdropPath = bubblePath;
+            } else {
+                backdropPath = glassPath;
+            }
             final boolean overBlur = appBackground != null && style != STYLE_DARK_PLAYER
                     && !host.prefersOwnBackdrop();
             // The lens of the iOS theme draws its own rim, see LiquidGlass.
@@ -676,11 +699,15 @@ public final class GlassCapsuleDrawable extends Drawable {
             } else if (style != STYLE_DARK_PLAYER) {
                 final int saveCount = canvas.save();
                 try {
-                    canvas.clipPath(glassPath);
+                    canvas.clipPath(backdropPath);
                     lensDrawn = LiquidGlass.isLensAvailable() && canvas.isHardwareAccelerated();
                     if (lensDrawn) {
                         LiquidGlass.setPendingLens(capsule, radius, style != STYLE_LIGHT,
                                 hasAccessory ? accessory : null);
+                        // The bubble of the touch is a lens of its own, which magnifies the page under it.
+                        final float press = pressProgress();
+                        LiquidGlass.setPendingBubble(indicatorValid && press > 0 ? indicatorRect : null,
+                                indicatorRadius, press);
                     }
                     host.drawBackdrop(canvas);
                 } finally {
@@ -725,16 +752,31 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
     }
 
-    private void drawIndicator(Canvas canvas) {
+    /**
+     * Where the indicator of the selected button, or the bubble of the touch, is drawn in this frame.
+     */
+    private final RectF indicatorRect = new RectF();
+    private float indicatorRadius;
+    private boolean indicatorValid;
+    private final RectF slot = new RectF();
+
+    private void computeIndicator() {
+        indicatorValid = false;
         lastIndicatorValid = false;
 
         final float minLeft = capsule.left + INDICATOR_INSET;
         final float maxRight = capsule.right - INDICATOR_INSET;
         float targetLeft;
         float targetRight;
+        boolean capWidth = true;
 
         View tab = host.getSelectedTabView();
-        if (tab != null && tab.getVisibility() == View.VISIBLE && tab.getWidth() > 0
+        if (host.getSelectedSlot(slot)) {
+            // The place of the selected button in a tab bar laid out by the host.
+            targetLeft = slot.left + INDICATOR_INSET;
+            targetRight = slot.right - INDICATOR_INSET;
+            capWidth = false;
+        } else if (tab != null && tab.getVisibility() == View.VISIBLE && tab.getWidth() > 0
                 && !Float.isNaN(GlassNavigationBarLayout.getLeftIn(tab, view))) {
             // The position of the tab inside the navigation bar.
             final float tabLeft = GlassNavigationBarLayout.getLeftIn(tab, view);
@@ -747,7 +789,7 @@ public final class GlassCapsuleDrawable extends Drawable {
         } else {
             return;
         }
-        if (targetRight - targetLeft > INDICATOR_MAX_WIDTH) {
+        if (capWidth && targetRight - targetLeft > INDICATOR_MAX_WIDTH) {
             final float center = (targetLeft + targetRight) / 2;
             targetLeft = center - INDICATOR_MAX_WIDTH / 2f;
             targetRight = center + INDICATOR_MAX_WIDTH / 2f;
@@ -776,30 +818,38 @@ public final class GlassCapsuleDrawable extends Drawable {
             }
             left -= BUBBLE_GROWTH * press;
             right += BUBBLE_GROWTH * press;
-            left = Math.max(left, capsule.left);
-            right = Math.min(right, capsule.right);
-            verticalInset = INDICATOR_INSET * (1 - press);
+            // The bubble reaches out of the capsule, above and below it.
+            verticalInset = INDICATOR_INSET - (INDICATOR_INSET + BUBBLE_OVERFLOW) * press;
         }
 
-        scratch.set(left, capsule.top + verticalInset, right, capsule.bottom - verticalInset);
-        if (scratch.height() <= 0) return;
+        indicatorRect.set(left, Math.max(getBounds().top, capsule.top + verticalInset), right,
+                Math.min(getBounds().bottom, capsule.bottom - verticalInset));
+        if (indicatorRect.height() <= 0) return;
         // The corners follow the corners of the capsule, half the height with a round capsule.
-        final float radius = press > 0
-                ? Math.min(scratch.height() / 2, host.getCornerRadius(capsule))
-                : getIndicatorRadius(host.getCornerRadius(capsule), scratch.height());
-        canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
-        if (press > 0) {
-            final boolean light = style == STYLE_LIGHT;
-            bubbleFillPaint.setColor(withAlpha(Color.WHITE, (light ? 0.25f : 0.10f) * press));
-            canvas.drawRoundRect(scratch, radius, radius, bubbleFillPaint);
-            bubbleRimPaint.setColor(withAlpha(Color.WHITE, (light ? 0.9f : 0.45f) * press));
-            scratch.inset(Dim.dp1 / 2f, Dim.dp1 / 2f);
-            canvas.drawRoundRect(scratch, radius, radius, bubbleRimPaint);
-        }
+        indicatorRadius = press > 0
+                ? indicatorRect.height() / 2
+                : getIndicatorRadius(host.getCornerRadius(capsule), indicatorRect.height());
+        indicatorValid = true;
 
         lastIndicatorLeft = left;
         lastIndicatorRight = right;
         lastIndicatorValid = true;
+    }
+
+    private void drawIndicator(Canvas canvas) {
+        if (!indicatorValid) return;
+        final float press = pressProgress();
+        final float radius = indicatorRadius;
+        scratch.set(indicatorRect);
+        canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
+        if (press > 0) {
+            final boolean light = style == STYLE_LIGHT;
+            bubbleFillPaint.setColor(withAlpha(Color.WHITE, (light ? 0.18f : 0.06f) * press));
+            canvas.drawRoundRect(scratch, radius, radius, bubbleFillPaint);
+            bubbleRimPaint.setColor(withAlpha(Color.WHITE, (light ? 0.9f : 0.5f) * press));
+            scratch.inset(Dim.dp1 / 2f, Dim.dp1 / 2f);
+            canvas.drawRoundRect(scratch, radius, radius, bubbleRimPaint);
+        }
     }
 
     /**

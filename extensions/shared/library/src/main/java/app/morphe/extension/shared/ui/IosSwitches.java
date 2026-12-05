@@ -228,7 +228,7 @@ public final class IosSwitches {
 
         // A switch of a library of the app, such as of AppCompat or Material.
         Method[] methods = getSwitchMethods(button.getClass());
-        if (methods == null) return false;
+        if (methods == null) return styleByFields(button, thumb, track);
 
         try {
             invoke(button, methods[SET_THUMB_TINT], (ColorStateList) null);
@@ -244,6 +244,79 @@ public final class IosSwitches {
             android.util.Log.e("Morphe", "iOS switch failure: " + button.getClass().getName(), ex);
             return false;
         }
+    }
+
+    /**
+     * The fields of the thumb and the track of switch classes whose methods were renamed, such as the
+     * switch of AppCompat in the app, by class, or null if a class is not such a switch.
+     */
+    private static final Map<Class<?>, java.lang.reflect.Field[]> switchFields = new WeakHashMap<>();
+
+    /**
+     * Gives the look to a switch of a library of the app whose methods were renamed: its thumb and track are
+     * the two drawables it holds that the class of a check box or radio button does not.
+     */
+    private static boolean styleByFields(CompoundButton button, IosThumb thumb, IosTrack track) {
+        if (button instanceof android.widget.CheckBox || button instanceof android.widget.RadioButton
+                || button instanceof android.widget.ToggleButton) return false;
+        try {
+            java.lang.reflect.Field[] fields = getSwitchFields(button);
+            if (fields == null) return false;
+            Drawable oldThumb = (Drawable) fields[0].get(button);
+            Drawable oldTrack = (Drawable) fields[1].get(button);
+            if (oldThumb != null) oldThumb.setCallback(null);
+            if (oldTrack != null) oldTrack.setCallback(null);
+            fields[0].set(button, thumb);
+            fields[1].set(button, track);
+            thumb.setCallback(button);
+            track.setCallback(button);
+            thumb.setState(button.getDrawableState());
+            track.setState(button.getDrawableState());
+            button.requestLayout();
+            button.invalidate();
+            return true;
+        } catch (Exception ex) {
+            android.util.Log.e("Morphe", "iOS switch fields failure: " + button.getClass().getName(), ex);
+            return false;
+        }
+    }
+
+    /**
+     * @return The thumb and the track, or null. The track is the wider of the two drawables.
+     */
+    @Nullable
+    private static java.lang.reflect.Field[] getSwitchFields(CompoundButton button) throws Exception {
+        final Class<?> type = button.getClass();
+        if (switchFields.containsKey(type)) return switchFields.get(type);
+
+        java.util.List<java.lang.reflect.Field> drawables = new java.util.ArrayList<>();
+        for (Class<?> current = type; current != null && current != CompoundButton.class;
+             current = current.getSuperclass()) {
+            for (java.lang.reflect.Field field : current.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                if (field.getType() != Drawable.class) continue;
+                field.setAccessible(true);
+                if (field.get(button) != null) drawables.add(field);
+            }
+        }
+        java.lang.reflect.Field[] result = null;
+        // A switch of AppCompat holds exactly a thumb and a track. A switch of Material can also hold
+        // the icon of the thumb and the decoration of the track, which are smaller or equal.
+        if (drawables.size() >= 2) {
+            java.lang.reflect.Field widest = null;
+            java.lang.reflect.Field narrowest = null;
+            for (java.lang.reflect.Field field : drawables) {
+                final int width = ((Drawable) field.get(button)).getIntrinsicWidth();
+                if (widest == null || width > ((Drawable) widest.get(button)).getIntrinsicWidth()) widest = field;
+                if (narrowest == null || width < ((Drawable) narrowest.get(button)).getIntrinsicWidth()) narrowest = field;
+            }
+            if (widest != narrowest && ((Drawable) widest.get(button)).getIntrinsicWidth()
+                    > ((Drawable) narrowest.get(button)).getIntrinsicWidth()) {
+                result = new java.lang.reflect.Field[]{narrowest, widest};
+            }
+        }
+        switchFields.put(type, result);
+        return result;
     }
 
     private static void invoke(Object target, @Nullable Method method, Object argument) throws Exception {
@@ -324,8 +397,8 @@ public final class IosSwitches {
     /**
      * The lens of the glass knob, in dp: how far the pill is moved at the rim, and how wide the rim is.
      */
-    private static final float LENS_REFRACTION = 10;
-    private static final float LENS_DEPTH = 8;
+    private static final float LENS_REFRACTION = 16;
+    private static final float LENS_DEPTH = 14;
 
     /**
      * The pill, which fades from gray to green as the knob moves across it.

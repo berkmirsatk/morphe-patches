@@ -42,6 +42,7 @@ import app.morphe.extension.shared.ui.IosSwitches;
 import app.morphe.extension.shared.ui.LiquidGlass;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
+import app.morphe.extension.shared.ui.glass.IosTabBar;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
@@ -527,6 +528,9 @@ public final class YouTubeGlassNavigationBar {
         GlassCapsuleDrawable glass = new GlassCapsuleDrawable(pivotBar, capsuleHost, OPACITY_SCALE, false, getRimScale());
         currentDrawable = new WeakReference<>(glass);
 
+        final IosTabBar iosTabBar = IOS_THEME ? new IosTabBar(IOS_TABS) : null;
+        currentTabBar = new WeakReference<>(iosTabBar);
+        final int[] iosTabBarHash = {0};
         if (IOS_THEME) {
             GlassTabSwipe.install(pivotBar, IOS_TOUCH);
         }
@@ -606,7 +610,34 @@ public final class YouTubeGlassNavigationBar {
                     // The size of the buttons comes from their content, the icon and the label, so it follows
                     // the density, the font size and the language, and the buttons that do not fit in the width
                     // of the bar are hidden.
-                    if (pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
+                    if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
+                            && bar.getChildAt(0) instanceof ViewGroup tabs) {
+                        // The tab bar of iOS draws the buttons itself (IosTabBar): the buttons of the app are
+                        // all kept, not shown, and the bar is as tall as the capsule with room above it for
+                        // the bubble of a touch.
+                        GlassNavigationBarLayout.showHiddenButtons(hiddenButtons);
+                        if (tabs.getAlpha() != 0) tabs.setAlpha(0);
+                        capsuleHost.capsuleTop = IOS_TOP_ROOM;
+                        final int delta = baseHeight > 0 ? IosTabBar.CAPSULE_HEIGHT + IOS_TOP_ROOM - baseHeight : 0;
+                        if (delta != heightDelta) {
+                            heightDelta = delta;
+                            pivotBar.requestLayout();
+                            layoutChanged = true;
+                        }
+                        if (pivotBar.getPaddingLeft() != 0 || pivotBar.getPaddingTop() != 0
+                                || pivotBar.getPaddingRight() != 0) {
+                            pivotBar.setPadding(0, 0, 0, pivotBar.getPaddingBottom());
+                            layoutChanged = true;
+                        }
+                        if (iosTabBar != null) {
+                            if (pivotBar.getForeground() != iosTabBar) pivotBar.setForeground(iosTabBar);
+                            final int hash = iosTabBar.contentHash();
+                            if (hash != iosTabBarHash[0]) {
+                                iosTabBarHash[0] = hash;
+                                iosTabBar.invalidateSelf();
+                            }
+                        }
+                    } else if (pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
                         GlassNavigationBarLayout.Buttons buttons = GlassNavigationBarLayout.measureButtons(
                                 tabs, BUTTON_ICONS, BUTTON_LABEL, hiddenButtons);
@@ -665,6 +696,10 @@ public final class YouTubeGlassNavigationBar {
                         }
                     }
                 } else if (background == glass) {
+                    if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0) {
+                        bar.getChildAt(0).setAlpha(1);
+                        if (pivotBar.getForeground() == iosTabBar) pivotBar.setForeground(null);
+                    }
                     glass.setAppBackground(null);
                     pivotBar.setBackground(appBackground[0]);
                     pivotBar.setPadding(appPadding[0], appPadding[1],
@@ -697,6 +732,8 @@ public final class YouTubeGlassNavigationBar {
      * Room between the capsule and the round search button, as in the tab bar of iOS.
      */
     private static final int ACCESSORY_GAP = Dim.dp(10);
+
+    private static final int WATCH_PLAYER = ResourceUtils.getIdentifier(ResourceType.ID, "watch_player");
 
     private static volatile boolean accessoryPressed;
 
@@ -737,21 +774,8 @@ public final class YouTubeGlassNavigationBar {
 
         for (int i = 0, count = tabs.getChildCount(); i < count; i++) {
             View tab = tabs.getChildAt(i);
-            final boolean isSearch = tab == search;
-            final int color = tab == selected && !isSearch ? accent : normal;
-
-            View label = tab.findViewById(BUTTON_LABEL);
-            if (label instanceof android.widget.TextView text) {
-                if (isSearch) {
-                    if (text.getVisibility() != View.GONE) text.setVisibility(View.GONE);
-                } else {
-                    if (text.getCurrentTextColor() != color) text.setTextColor(color);
-                    if (text.getTextSize() != IOS_LABEL_SIZE) {
-                        text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, IOS_LABEL_SIZE);
-                    }
-                }
-            }
-            // The icon, not the picture of the account of the You button.
+            final int color = tab == selected && tab != search ? accent : normal;
+            // The icon, not the picture of the account of the You button. The tab bar of iOS draws it.
             View icon = tab.findViewById(BUTTON_ICONS[1]);
             if (icon instanceof android.widget.ImageView image) {
                 Integer last = tabColors.get(image);
@@ -760,23 +784,7 @@ public final class YouTubeGlassNavigationBar {
                     image.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
                 }
             }
-            if (!isSearch && tab.getTranslationX() != 0) tab.setTranslationX(0);
-        }
-
-        // The search button is moved into the middle of its round glass.
-        if (search != null) {
-            Rect bounds = new Rect(0, 0, pivotBar.getWidth(), pivotBar.getHeight());
-            RectF capsule = new RectF();
-            capsuleHost.getCapsule(bounds, capsule);
-            RectF circle = new RectF();
-            if (capsuleHost.getAccessory(capsule, circle)) {
-                final float searchCenter = tabs.getLeft() + tabs.getTranslationX()
-                        + search.getLeft() + search.getWidth() / 2f;
-                final float translation = circle.centerX() - searchCenter;
-                if (Math.abs(search.getTranslationX() - translation) > 0.5f) {
-                    search.setTranslationX(translation);
-                }
-            }
+            if (tab.getTranslationX() != 0) tab.setTranslationX(0);
         }
     }
 
@@ -816,6 +824,72 @@ public final class YouTubeGlassNavigationBar {
         @Override
         public void setAccessoryPressed(boolean pressed) {
             accessoryPressed = pressed;
+        }
+
+        @Nullable
+        @Override
+        public View findTabAt(float barX) {
+            IosTabBar tabBar = currentTabBar.get();
+            return tabBar == null ? null : tabBar.findTab(barX);
+        }
+
+        @Override
+        public boolean isOnAccessory(float barX, float barY) {
+            IosTabBar tabBar = currentTabBar.get();
+            return tabBar != null && tabBar.isOnAccessory(barX, barY);
+        }
+    };
+
+    private static WeakReference<IosTabBar> currentTabBar = new WeakReference<>(null);
+
+    /**
+     * Room above the capsule, for the bubble of a touch, which reaches out of it.
+     */
+    private static final int IOS_TOP_ROOM = Math.round(GlassCapsuleDrawable.BUBBLE_OVERFLOW);
+
+    /**
+     * The buttons of the app, for the tab bar of iOS.
+     */
+    private static final IosTabBar.Source IOS_TABS = new IosTabBar.Source() {
+        @Nullable
+        @Override
+        public ViewGroup getTabs() {
+            return IOS_TOUCH.getTabs();
+        }
+
+        @Nullable
+        @Override
+        public View getAccessory() {
+            return getSearchTab();
+        }
+
+        @Nullable
+        @Override
+        public View getSelected() {
+            return getSelectedTabView();
+        }
+
+        @Nullable
+        @Override
+        public View getIcon(View tab) {
+            // The picture of the account of the You button, or the icon of the others.
+            View picture = tab.findViewById(BUTTON_ICONS[0]);
+            if (picture != null && picture.getVisibility() == View.VISIBLE && picture.getWidth() > 0) {
+                return picture;
+            }
+            View icon = tab.findViewById(BUTTON_ICONS[1]);
+            return icon != null && icon.getVisibility() == View.VISIBLE ? icon : null;
+        }
+
+        @Nullable
+        @Override
+        public android.widget.TextView getLabel(View tab) {
+            return tab.findViewById(BUTTON_LABEL) instanceof android.widget.TextView text ? text : null;
+        }
+
+        @Override
+        public boolean isDark() {
+            return ShortsPlayerState.isOpen() || Utils.isDarkModeEnabled();
         }
     };
 
@@ -868,17 +942,17 @@ public final class YouTubeGlassNavigationBar {
                 left = Math.max(left, tabs.getLeft() + tabs.getTranslationX());
                 right = Math.min(right, tabs.getRight() + tabs.getTranslationX());
             }
-            // The iOS theme: search is a round button of the same glass after the capsule, see styleTabs.
-            hasAccessory = false;
-            View search = getSearchTab();
-            if (search != null && search.getParent() instanceof View tabs && tabs.getParent() == host) {
-                final float searchLeft = tabs.getLeft() + tabs.getTranslationX() + search.getLeft();
-                final float height = bottom - (bounds.top + capsuleTop);
-                right = Math.min(right, searchLeft);
-                accessory.set(right + ACCESSORY_GAP, bounds.top + capsuleTop,
-                        right + ACCESSORY_GAP + height, bottom);
-                hasAccessory = right > left;
+            // The iOS theme lays the tab bar out itself, with search as a round button of the same glass.
+            IosTabBar tabBar = currentTabBar.get();
+            if (IOS_THEME && tabBar != null) {
+                tabBar.layout(bounds.width(), bounds.top + capsuleTop, bottom);
+                capsule.set(tabBar.getCapsule());
+                capsule.offset(bounds.left, 0);
+                hasAccessory = tabBar.getAccessory(accessory);
+                if (hasAccessory) accessory.offset(bounds.left, 0);
+                return;
             }
+            hasAccessory = false;
             capsule.set(left, bounds.top + capsuleTop, right, bottom);
         }
 
@@ -895,6 +969,12 @@ public final class YouTubeGlassNavigationBar {
         @Override
         public boolean isAccessoryPressed() {
             return accessoryPressed;
+        }
+
+        @Override
+        public boolean getSelectedSlot(RectF out) {
+            IosTabBar tabBar = currentTabBar.get();
+            return IOS_THEME && tabBar != null && tabBar.getSlot(getSelectedTabView(), out);
         }
 
         @Nullable
@@ -928,7 +1008,10 @@ public final class YouTubeGlassNavigationBar {
 
             final int background = ThemeUtils.getAppBackgroundColor();
             try {
-                GlassViewsBehind.collect(host, null, viewsBehind);
+                // The player is left out: its layout covers the page with black behind a small player,
+                // such as the floating miniplayer, which would make the glass dark.
+                View player = WATCH_PLAYER != 0 ? host.getRootView().findViewById(WATCH_PLAYER) : null;
+                GlassViewsBehind.collect(host, player, viewsBehind);
                 if (viewsBehind.isEmpty()) {
                     canvas.drawColor(background);
                     return;

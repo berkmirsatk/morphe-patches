@@ -76,6 +76,22 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
 
         default void setAccessoryPressed(boolean pressed) {
         }
+
+        /**
+         * @return The button under this x of the bar if the host lays the buttons out itself, or null to find it
+         *         from the places of the views.
+         */
+        @Nullable
+        default View findTabAt(float barX) {
+            return null;
+        }
+
+        /**
+         * @return If this point of the bar is on the round accessory, if the host lays it out itself.
+         */
+        default boolean isOnAccessory(float barX, float barY) {
+            return false;
+        }
     }
 
     private static final Set<Window> installed = Collections.newSetFromMap(new WeakHashMap<>());
@@ -200,7 +216,11 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
             downX = event.getRawX();
             downY = event.getRawY();
             View accessory = host.getAccessoryTab();
-            if (accessory != null && contains(accessory, event.getRawX(), event.getRawY())) {
+            bar.getLocationOnScreen(barLocation);
+            final boolean accessoryTouched = accessory != null
+                    && (host.isOnAccessory(event.getRawX() - barLocation[0], event.getRawY() - barLocation[1])
+                    || (host.findTabAt(0) == null && contains(accessory, event.getRawX(), event.getRawY())));
+            if (accessoryTouched) {
                 onAccessory = true;
                 pressedTab = accessory;
                 host.setAccessoryPressed(true);
@@ -232,7 +252,7 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
                     bar.removeCallbacks(longPress);
                     if (!onAccessory && Math.abs(dx) > Math.abs(dy)) {
                         sliding = true;
-                    } else if (onAccessory && !contains(pressedTab, event.getRawX(), event.getRawY())) {
+                    } else if (onAccessory && !isOnAccessory(bar, event)) {
                         // Leaving the accessory lets it go without a click.
                         host.setAccessoryPressed(false);
                         glass.invalidateSelf();
@@ -267,6 +287,12 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
                 return true;
             }
         }
+    }
+
+    private boolean isOnAccessory(View bar, MotionEvent event) {
+        bar.getLocationOnScreen(barLocation);
+        if (host.isOnAccessory(event.getRawX() - barLocation[0], event.getRawY() - barLocation[1])) return true;
+        return host.findTabAt(0) == null && contains(pressedTab, event.getRawX(), event.getRawY());
     }
 
     private void onLongPress() {
@@ -349,6 +375,11 @@ public final class GlassTabSwipe implements WindowTouchInterceptor.TouchHandler 
      */
     @Nullable
     private View findTab(float rawX) {
+        View bar = host.getBar();
+        if (bar != null) {
+            View laidOut = host.findTabAt(toBarX(bar, rawX));
+            if (laidOut != null) return laidOut;
+        }
         ViewGroup tabs = host.getTabs();
         if (tabs == null) return null;
         View accessory = host.getAccessoryTab();

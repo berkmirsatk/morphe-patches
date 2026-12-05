@@ -97,7 +97,27 @@ public final class LiquidGlass {
         pendingSet = true;
     }
 
+    private static final RectF pendingBubble = new RectF();
+    private static float pendingBubbleRadius;
+    private static float pendingBubbleProgress;
+
+    /**
+     * The bubble of a touch on the glass, which magnifies the page under it, or null for none.
+     */
+    public static void setPendingBubble(@Nullable RectF bubble, float radius, float progress) {
+        if (bubble == null || progress <= 0) {
+            pendingBubble.setEmpty();
+            pendingBubbleProgress = 0;
+        } else {
+            pendingBubble.set(bubble);
+            pendingBubbleProgress = progress;
+        }
+        pendingBubbleRadius = radius;
+    }
+
     public static void clearPendingLens() {
+        pendingBubble.setEmpty();
+        pendingBubbleProgress = 0;
         pendingSet = false;
     }
 
@@ -128,6 +148,9 @@ public final class LiquidGlass {
             uniform float4 rect;
             uniform float radius;
             uniform float4 rect2;
+            uniform float4 rect3;
+            uniform float radius3;
+            uniform float bubble;
             uniform float refraction;
             uniform float depth;
             uniform float dispersion;
@@ -147,6 +170,12 @@ public final class LiquidGlass {
                     float2 halfSize2 = (rect2.zw - rect2.xy) * 0.5;
                     float r2 = min(halfSize2.x, halfSize2.y);
                     d = min(d, sdRoundRect(c - (rect2.xy + rect2.zw) * 0.5, halfSize2, r2));
+                }
+                // The bubble of a touch, which can reach out of the capsule, is part of the glass.
+                if (bubble > 0.0 && rect3.z > rect3.x) {
+                    float2 halfSize3 = (rect3.zw - rect3.xy) * 0.5;
+                    d = min(d, sdRoundRect(c - (rect3.xy + rect3.zw) * 0.5, halfSize3,
+                            min(radius3, min(halfSize3.x, halfSize3.y))));
                 }
                 return d;
             }
@@ -168,11 +197,26 @@ public final class LiquidGlass {
                 float t = clamp(1.0 + d / depth, 0.0, 1.0);
                 float bend = 1.0 - sqrt(max(1.0 - t * t, 0.0));
 
+                // The bubble of the touch magnifies the page under it, with a rim of its own.
+                float2 src = coord;
+                float bubbleLine = 0.0;
+                if (bubble > 0.0 && rect3.z > rect3.x) {
+                    float2 bc = (rect3.xy + rect3.zw) * 0.5;
+                    float2 bh = (rect3.zw - rect3.xy) * 0.5;
+                    float bd = sdRoundRect(coord - bc, bh, min(radius3, min(bh.x, bh.y)));
+                    if (bd < 0.0) {
+                        float bt = clamp(1.0 + bd / (depth * 0.8), 0.0, 1.0);
+                        float zoom = 1.0 - bubble * (0.14 + 0.18 * bt * bt);
+                        src = bc + (coord - bc) * zoom;
+                    }
+                    bubbleLine = bubble * (1.0 - smoothstep(0.0, rim * 1.5, abs(bd + rim * 0.75)));
+                }
+
                 // The content is taken from further inside, so it looks magnified toward the edge.
                 float2 offset = -n * bend * refraction;
-                half4 color = content.eval(coord + offset);
-                color.r = content.eval(coord + offset * (1.0 + dispersion)).r;
-                color.b = content.eval(coord + offset * (1.0 - dispersion)).b;
+                half4 color = content.eval(src + offset);
+                color.r = content.eval(src + offset * (1.0 + dispersion)).r;
+                color.b = content.eval(src + offset * (1.0 - dispersion)).b;
 
                 // The glass is lighter toward its edge, where it is thicker, as light gathers in the rim.
                 float band = smoothstep(-depth, 0.0, d);
@@ -185,6 +229,7 @@ public final class LiquidGlass {
                 float facing = dot(n, light);
                 float shine = 0.25 + 0.75 * pow(max(facing, 0.0), 2.0) + 0.55 * pow(max(-facing, 0.0), 3.0);
                 color.rgb = mix(color.rgb, half3(1.0), half(line * shine * mix(0.85, 0.60, dark)));
+                color.rgb = mix(color.rgb, half3(1.0), half(bubbleLine * mix(0.7, 0.5, dark)));
 
                 return color;
             }
@@ -200,6 +245,8 @@ public final class LiquidGlass {
 
         private final RectF lastCapsule = new RectF();
         private final RectF lastAccessory = new RectF();
+        private final RectF lastBubble = new RectF();
+        private float lastBubbleProgress = -1;
         private float lastRadius = -1;
         private boolean lastDark;
         @Nullable
@@ -226,11 +273,14 @@ public final class LiquidGlass {
             final RectF capsule = pendingCapsule;
             if (!blurChanged && effect != null && capsule.equals(lastCapsule)
                     && pendingAccessory.equals(lastAccessory)
+                    && pendingBubble.equals(lastBubble) && pendingBubbleProgress == lastBubbleProgress
                     && pendingRadius == lastRadius && pendingDark == lastDark) {
                 return null;
             }
             lastCapsule.set(capsule);
             lastAccessory.set(pendingAccessory);
+            lastBubble.set(pendingBubble);
+            lastBubbleProgress = pendingBubbleProgress;
             lastRadius = pendingRadius;
             lastDark = pendingDark;
 
@@ -238,6 +288,10 @@ public final class LiquidGlass {
             shader.setFloatUniform("rect2", pendingAccessory.left, pendingAccessory.top,
                     pendingAccessory.right, pendingAccessory.bottom);
             shader.setFloatUniform("radius", pendingRadius);
+            shader.setFloatUniform("rect3", pendingBubble.left, pendingBubble.top,
+                    pendingBubble.right, pendingBubble.bottom);
+            shader.setFloatUniform("radius3", pendingBubbleRadius);
+            shader.setFloatUniform("bubble", pendingBubbleProgress);
             shader.setFloatUniform("dark", pendingDark ? 1 : 0);
             // The lens bends the blurred content: the blur is drawn first.
             effect = RenderEffect.createChainEffect(
@@ -255,6 +309,9 @@ public final class LiquidGlass {
             setStrength(refraction, depth);
             shader.setFloatUniform("rect", shape.left, shape.top, shape.right, shape.bottom);
             shader.setFloatUniform("rect2", 0, 0, 0, 0);
+            shader.setFloatUniform("rect3", 0, 0, 0, 0);
+            shader.setFloatUniform("radius3", 0);
+            shader.setFloatUniform("bubble", 0);
             shader.setFloatUniform("radius", radius);
             shader.setFloatUniform("dark", dark ? 1 : 0);
             return RenderEffect.createRuntimeShaderEffect(shader, "content");
