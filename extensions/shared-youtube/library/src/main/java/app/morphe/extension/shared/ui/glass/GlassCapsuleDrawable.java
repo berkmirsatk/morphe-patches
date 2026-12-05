@@ -236,6 +236,19 @@ public final class GlassCapsuleDrawable extends Drawable {
     /**
      * The horizontal edges of the selected tab indicator in the last frame.
      */
+    /**
+     * The touch of the iOS theme: while a finger is on the bar, the indicator is a larger glass bubble
+     * under the finger, which follows it when it slides along the bar. See {@link GlassTabSwipe}.
+     */
+    private boolean touchActive;
+    private float touchX;
+    private final ValueAnimator pressAnimator = ValueAnimator.ofFloat(0, 1);
+    private float pressValue;
+    private final Paint bubbleRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bubbleFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final float BUBBLE_GROWTH = Dim.dp(6);
+    private static final long PRESS_ANIMATION_MILLISECONDS = 160;
+
     private float lastIndicatorLeft;
     private float lastIndicatorRight;
     private boolean lastIndicatorValid;
@@ -281,6 +294,16 @@ public final class GlassCapsuleDrawable extends Drawable {
         indicatorAnimator.setDuration(INDICATOR_ANIMATION_MILLISECONDS);
         indicatorAnimator.setInterpolator(new DecelerateInterpolator());
         indicatorAnimator.addUpdateListener(animation -> invalidateSelf());
+
+        pressAnimator.setDuration(PRESS_ANIMATION_MILLISECONDS);
+        pressAnimator.setInterpolator(new DecelerateInterpolator());
+        pressAnimator.addUpdateListener(animation -> {
+            pressValue = (float) animation.getAnimatedValue();
+            invalidateSelf();
+        });
+        bubbleRimPaint.setStyle(Paint.Style.STROKE);
+        bubbleRimPaint.setStrokeWidth(Dim.dp1);
+        bubbleFillPaint.setStyle(Paint.Style.FILL);
 
         updateStyle();
     }
@@ -479,6 +502,48 @@ public final class GlassCapsuleDrawable extends Drawable {
     /**
      * Moves the indicator to the selected button.
      */
+    /**
+     * A finger touched the bar at this x, in the coordinates of the view.
+     */
+    public void startTouch(float x) {
+        touchActive = true;
+        touchX = x;
+        animatePress(1);
+        invalidateSelf();
+    }
+
+    public void moveTouch(float x) {
+        if (!touchActive) return;
+        touchX = x;
+        invalidateSelf();
+    }
+
+    /**
+     * The finger left the bar: the bubble shrinks and moves back to the selected button,
+     * or to the button the app selects next.
+     */
+    public void endTouch() {
+        if (!touchActive) return;
+        touchActive = false;
+        animatePress(0);
+        onSelectedTabChanged();
+    }
+
+    public boolean isTouchActive() {
+        return touchActive;
+    }
+
+    private float pressProgress() {
+        return pressValue;
+    }
+
+    private void animatePress(float to) {
+        final float from = pressProgress();
+        pressAnimator.cancel();
+        pressAnimator.setFloatValues(from, to);
+        pressAnimator.start();
+    }
+
     public void onSelectedTabChanged() {
         animationFromValid = lastIndicatorValid;
         animationFromLeft = lastIndicatorLeft;
@@ -616,17 +681,25 @@ public final class GlassCapsuleDrawable extends Drawable {
     private void drawIndicator(Canvas canvas) {
         lastIndicatorValid = false;
 
-        View tab = host.getSelectedTabView();
-        if (tab == null || tab.getVisibility() != View.VISIBLE || tab.getWidth() <= 0) return;
-
-        // The position of the tab inside the navigation bar.
-        final float tabLeft = GlassNavigationBarLayout.getLeftIn(tab, view);
-        if (Float.isNaN(tabLeft)) return;
-
         final float minLeft = capsule.left + INDICATOR_INSET;
         final float maxRight = capsule.right - INDICATOR_INSET;
-        float targetLeft = tabLeft + INDICATOR_INSET;
-        float targetRight = tabLeft + tab.getWidth() - INDICATOR_INSET;
+        float targetLeft;
+        float targetRight;
+
+        View tab = host.getSelectedTabView();
+        if (tab != null && tab.getVisibility() == View.VISIBLE && tab.getWidth() > 0
+                && !Float.isNaN(GlassNavigationBarLayout.getLeftIn(tab, view))) {
+            // The position of the tab inside the navigation bar.
+            final float tabLeft = GlassNavigationBarLayout.getLeftIn(tab, view);
+            targetLeft = tabLeft + INDICATOR_INSET;
+            targetRight = tabLeft + tab.getWidth() - INDICATOR_INSET;
+        } else if (touchActive || pressProgress() > 0) {
+            // No indicator is shown, but the bubble of the touch is.
+            targetLeft = touchX - INDICATOR_MAX_WIDTH / 3f;
+            targetRight = touchX + INDICATOR_MAX_WIDTH / 3f;
+        } else {
+            return;
+        }
         if (targetRight - targetLeft > INDICATOR_MAX_WIDTH) {
             final float center = (targetLeft + targetRight) / 2;
             targetLeft = center - INDICATOR_MAX_WIDTH / 2f;
@@ -644,11 +717,38 @@ public final class GlassCapsuleDrawable extends Drawable {
         }
         if (right - left <= 0) return;
 
-        scratch.set(left, capsule.top + INDICATOR_INSET, right, capsule.bottom - INDICATOR_INSET);
+        // The bubble of the touch: under the finger, larger, and lit like glass.
+        final float press = pressProgress();
+        float verticalInset = INDICATOR_INSET;
+        if (touchActive || press > 0) {
+            final float width = right - left;
+            if (touchActive) {
+                final float center = Math.max(minLeft + width / 2, Math.min(maxRight - width / 2, touchX));
+                left = center - width / 2;
+                right = center + width / 2;
+            }
+            left -= BUBBLE_GROWTH * press;
+            right += BUBBLE_GROWTH * press;
+            left = Math.max(left, capsule.left);
+            right = Math.min(right, capsule.right);
+            verticalInset = INDICATOR_INSET * (1 - press);
+        }
+
+        scratch.set(left, capsule.top + verticalInset, right, capsule.bottom - verticalInset);
         if (scratch.height() <= 0) return;
         // The corners follow the corners of the capsule, half the height with a round capsule.
-        final float radius = getIndicatorRadius(host.getCornerRadius(capsule), scratch.height());
+        final float radius = press > 0
+                ? Math.min(scratch.height() / 2, host.getCornerRadius(capsule))
+                : getIndicatorRadius(host.getCornerRadius(capsule), scratch.height());
         canvas.drawRoundRect(scratch, radius, radius, indicatorPaint);
+        if (press > 0) {
+            final boolean light = style == STYLE_LIGHT;
+            bubbleFillPaint.setColor(withAlpha(Color.WHITE, (light ? 0.25f : 0.10f) * press));
+            canvas.drawRoundRect(scratch, radius, radius, bubbleFillPaint);
+            bubbleRimPaint.setColor(withAlpha(Color.WHITE, (light ? 0.9f : 0.45f) * press));
+            scratch.inset(Dim.dp1 / 2f, Dim.dp1 / 2f);
+            canvas.drawRoundRect(scratch, radius, radius, bubbleRimPaint);
+        }
 
         lastIndicatorLeft = left;
         lastIndicatorRight = right;

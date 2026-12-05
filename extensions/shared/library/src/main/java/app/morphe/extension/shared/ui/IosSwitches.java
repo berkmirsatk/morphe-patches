@@ -4,7 +4,7 @@
  * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
  */
 
-package app.morphe.extension.shared.ui.glass;
+package app.morphe.extension.shared.ui;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -39,7 +39,10 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Gives every switch of the app, its settings included, the look of an iOS switch: a green pill with a white knob.
+ * Gives every switch of the app, its settings included, the look of the switch of iOS 26: a green pill with a wide
+ * white knob, which turns into clear glass and grows while it is pressed or dragged, and stretches as it moves.
+ * The design follows the LiquidToggle of Kyant's AndroidLiquidGlass (Apache License 2.0),
+ * https://github.com/Kyant0/AndroidLiquidGlass, redrawn here for views.
  * The switches are found in the views of each activity after each layout, so no switch of the app has to be patched.
  * Switches the app draws itself, such as with Litho in the feed, are left as they are.
  */
@@ -117,6 +120,19 @@ public final class IosSwitches {
         }
     }
 
+    /**
+     * Gives the switches of a dialog the iOS look, such as of a settings screen, which is shown in a dialog.
+     * Does nothing if {@link #install(Context)} was not called.
+     */
+    public static void watch(@Nullable android.app.Dialog dialog) {
+        if (!installed || dialog == null || dialog.getWindow() == null) return;
+        try {
+            watchWindow(dialog.getWindow().getDecorView());
+        } catch (Exception ex) {
+            android.util.Log.e("Morphe", "iOS switches dialog failure", ex);
+        }
+    }
+
     @Nullable
     private static Activity findActivity(Context context) {
         while (context instanceof ContextWrapper wrapper) {
@@ -128,8 +144,14 @@ public final class IosSwitches {
 
     private static void watch(Activity activity) {
         if (!watched.add(activity) || activity.getWindow() == null) return;
+        watchWindow(activity.getWindow().getDecorView());
+    }
 
-        final View decor = activity.getWindow().getDecorView();
+    private static final Set<View> watchedDecors = Collections.newSetFromMap(new WeakHashMap<>());
+
+    private static void watchWindow(View decor) {
+        if (!watchedDecors.add(decor)) return;
+
         final long[] lastSearch = {0};
         final boolean[] scheduled = {false};
         final Runnable search = () -> {
@@ -184,12 +206,13 @@ public final class IosSwitches {
     private static boolean style(CompoundButton button) {
         final Context context = button.getContext();
         final IosTrack track = new IosTrack(context);
-        final IosThumb thumb = new IosThumb(context);
+        final IosThumb thumb = new IosThumb(context, track);
+        track.thumb = thumb;
 
         if (button instanceof Switch platformSwitch) {
             platformSwitch.setThumbTintList(null);
             platformSwitch.setTrackTintList(null);
-            platformSwitch.setSwitchMinWidth(0);
+            platformSwitch.setSwitchMinWidth(Math.round(SWITCH_WIDTH * track.density));
             platformSwitch.setThumbTextPadding(0);
             platformSwitch.setShowText(false);
             platformSwitch.setThumbDrawable(thumb);
@@ -207,7 +230,7 @@ public final class IosSwitches {
             invoke(button, methods[SET_TRACK_TINT], (ColorStateList) null);
             invoke(button, methods[SET_TRACK_DECORATION], (Drawable) null);
             invoke(button, methods[SET_THUMB_ICON], (Drawable) null);
-            invoke(button, methods[SET_MIN_WIDTH], 0);
+            invoke(button, methods[SET_MIN_WIDTH], Math.round(SWITCH_WIDTH * track.density));
             methods[SET_THUMB].invoke(button, thumb);
             methods[SET_TRACK].invoke(button, track);
             button.requestLayout();
@@ -269,133 +292,61 @@ public final class IosSwitches {
         return false;
     }
 
-    // Sizes of the iOS switch, in dp.
-    private static final float TRACK_WIDTH = 51;
-    private static final float TRACK_HEIGHT = 31;
+    // Sizes of the switch of iOS 26, in dp.
+    /**
+     * The pill.
+     */
+    private static final float TRACK_WIDTH = 64;
+    private static final float TRACK_HEIGHT = 28;
+    /**
+     * The knob, a wide pill, and the room around it inside the pill.
+     */
+    private static final float KNOB_WIDTH = 40;
+    private static final float KNOB_HEIGHT = 24;
     private static final float KNOB_INSET = 2;
-    private static final float KNOB_RADIUS = 13;
+    /**
+     * How much the knob grows while it is pressed. The switch is wider and taller than the pill,
+     * so the grown knob is not cut by the bounds of the switch.
+     */
+    private static final float PRESSED_SCALE = 1.5f;
+    private static final float SWITCH_WIDTH = TRACK_WIDTH + KNOB_WIDTH * (PRESSED_SCALE - 1) / 2 * 2;
+    private static final float SWITCH_HEIGHT = KNOB_HEIGHT * PRESSED_SCALE;
+    /**
+     * The width the switch moves its own thumb by, which is not the width of the knob: the switch is
+     * always two thumbs wide. The knob is drawn where the place of the thumb says, see {@link IosThumb#fraction()}.
+     */
+    private static final float THUMB_WIDTH = SWITCH_WIDTH / 2;
 
     /**
-     * The pill, green when on, which fades between its colors.
+     * The pill, which fades from gray to green as the knob moves across it.
      */
     private static final class IosTrack extends Drawable {
-        private final float density;
+        final float density;
         private final int onColor;
         private final int offColor;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
-
-        private float checkedFraction = -1;
-        private boolean checked;
-        private boolean enabled = true;
+        @Nullable
+        IosThumb thumb;
+        boolean enabled = true;
 
         IosTrack(Context context) {
             density = context.getResources().getDisplayMetrics().density;
             final boolean dark = isDark(context);
             onColor = dark ? Color.rgb(48, 209, 88) : Color.rgb(52, 199, 89);
-            offColor = dark ? Color.rgb(57, 57, 61) : Color.rgb(233, 233, 234);
-            animator.setDuration(200);
-            animator.setInterpolator(new DecelerateInterpolator());
-            animator.addUpdateListener(animation -> invalidateSelf());
+            offColor = dark ? Color.argb(92, 120, 120, 128) : Color.argb(51, 120, 120, 120);
         }
 
-        @Override
-        public boolean isStateful() {
-            return true;
-        }
-
-        @Override
-        protected boolean onStateChange(@NonNull int[] state) {
-            final boolean newChecked = hasState(state, android.R.attr.state_checked);
-            final boolean newEnabled = hasState(state, android.R.attr.state_enabled);
-            boolean changed = newEnabled != enabled;
-            enabled = newEnabled;
-            if (checkedFraction < 0) {
-                // The first state, not animated.
-                checked = newChecked;
-                checkedFraction = newChecked ? 1 : 0;
-                return true;
-            }
-            if (newChecked != checked) {
-                checked = newChecked;
-                final float from = currentFraction();
-                animator.cancel();
-                animator.setFloatValues(from, newChecked ? 1 : 0);
-                animator.start();
-                changed = true;
-            }
-            return changed;
-        }
-
-        private float currentFraction() {
-            if (animator.isRunning()) return (float) animator.getAnimatedValue();
-            return checked ? 1 : 0;
-        }
-
-        @Override
-        public void draw(@NonNull Canvas canvas) {
-            final Rect bounds = getBounds();
-            final float fraction = Math.max(0, Math.min(1, currentFraction()));
-            paint.setColor(blend(offColor, onColor, fraction));
-            paint.setAlpha(enabled ? 255 : 128);
-            // The pill keeps the height of the iOS switch, in the middle of the bounds.
-            final float height = Math.min(bounds.height(), TRACK_HEIGHT * density);
+        /**
+         * @return The pill, in the middle of the bounds.
+         */
+        RectF pill(Rect bounds) {
+            final float width = TRACK_WIDTH * density;
+            final float height = TRACK_HEIGHT * density;
+            final float left = bounds.exactCenterX() - width / 2;
             final float top = bounds.exactCenterY() - height / 2;
-            rect.set(bounds.left, top, bounds.right, top + height);
-            canvas.drawRoundRect(rect, height / 2, height / 2, paint);
-        }
-
-        private static int blend(int from, int to, float fraction) {
-            return Color.rgb(
-                    Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * fraction),
-                    Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * fraction),
-                    Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * fraction));
-        }
-
-        @Override
-        public boolean getPadding(@NonNull Rect padding) {
-            final int inset = Math.round(KNOB_INSET * density);
-            padding.set(inset, inset, inset, inset);
-            return true;
-        }
-
-        @Override
-        public int getIntrinsicWidth() {
-            return Math.round(TRACK_WIDTH * density);
-        }
-
-        @Override
-        public int getIntrinsicHeight() {
-            return Math.round(TRACK_HEIGHT * density);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-        }
-
-        @Override
-        public void setColorFilter(@Nullable ColorFilter colorFilter) {
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    /**
-     * The white knob, with a soft shadow.
-     */
-    private static final class IosThumb extends Drawable {
-        private final float density;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean enabled = true;
-
-        IosThumb(Context context) {
-            density = context.getResources().getDisplayMetrics().density;
-            paint.setColor(Color.WHITE);
-            paint.setShadowLayer(2.5f * density, 0, 1.5f * density, Color.argb(60, 0, 0, 0));
+            rect.set(left, top, left + width, top + height);
+            return rect;
         }
 
         @Override
@@ -413,22 +364,160 @@ public final class IosSwitches {
 
         @Override
         public void draw(@NonNull Canvas canvas) {
-            final Rect bounds = getBounds();
-            paint.setAlpha(enabled ? 255 : 160);
-            canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), KNOB_RADIUS * density, paint);
+            final float fraction = thumb == null ? 0 : thumb.fraction();
+            paint.setColor(blend(offColor, onColor, fraction));
+            if (!enabled) paint.setAlpha(paint.getAlpha() / 2);
+            RectF pill = pill(getBounds());
+            canvas.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, paint);
         }
 
-        /**
-         * Two knobs and the insets fill the width of the track: the switch moves the knob by the rest.
-         */
+        private static int blend(int from, int to, float fraction) {
+            return Color.argb(
+                    Math.round(Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * fraction),
+                    Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * fraction),
+                    Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * fraction),
+                    Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * fraction));
+        }
+
+        @Override
+        public boolean getPadding(@NonNull Rect padding) {
+            padding.set(0, 0, 0, 0);
+            return true;
+        }
+
         @Override
         public int getIntrinsicWidth() {
-            return Math.round((TRACK_WIDTH - 2 * KNOB_INSET) / 2 * density);
+            return Math.round(SWITCH_WIDTH * density);
         }
 
         @Override
         public int getIntrinsicHeight() {
-            return Math.round(TRACK_HEIGHT * density);
+            return Math.round(SWITCH_HEIGHT * density);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * The knob: white, and clear glass with a lit rim while it is pressed.
+     */
+    private static final class IosThumb extends Drawable {
+        private final float density;
+        private final IosTrack track;
+        private final boolean dark;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerShadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF knob = new RectF();
+        private final ValueAnimator pressAnimator = ValueAnimator.ofFloat(0, 1);
+        private float press;
+        private boolean pressed;
+
+        IosThumb(Context context, IosTrack track) {
+            density = context.getResources().getDisplayMetrics().density;
+            this.track = track;
+            dark = isDark(context);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(density);
+            innerShadePaint.setStyle(Paint.Style.STROKE);
+            innerShadePaint.setStrokeWidth(3 * density);
+            pressAnimator.setDuration(220);
+            pressAnimator.setInterpolator(new DecelerateInterpolator(1.5f));
+            pressAnimator.addUpdateListener(animation -> {
+                press = (float) animation.getAnimatedValue();
+                invalidateSelf();
+            });
+        }
+
+        /**
+         * @return Where the switch has its thumb: 0 off, 1 on, between while it moves or is dragged.
+         */
+        float fraction() {
+            final Rect bounds = getBounds();
+            final Rect trackBounds = track.getBounds();
+            final float travel = trackBounds.width() - bounds.width();
+            if (travel <= 0) return 0;
+            return Math.max(0, Math.min(1, (bounds.left - trackBounds.left) / travel));
+        }
+
+        @Override
+        public boolean isStateful() {
+            return true;
+        }
+
+        @Override
+        protected boolean onStateChange(@NonNull int[] state) {
+            final boolean newPressed = hasState(state, android.R.attr.state_pressed);
+            if (newPressed == pressed) return false;
+            pressed = newPressed;
+            pressAnimator.cancel();
+            pressAnimator.setFloatValues(press, newPressed ? 1 : 0);
+            pressAnimator.start();
+            return true;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            final float fraction = fraction();
+            RectF pill = track.pill(track.getBounds());
+            final float inset = KNOB_INSET * density;
+            final float width = KNOB_WIDTH * density;
+            final float height = KNOB_HEIGHT * density;
+            final float centerX = pill.left + inset + width / 2 + (pill.width() - 2 * inset - width) * fraction;
+            final float centerY = pill.centerY();
+
+            // Larger while pressed, and stretched while it moves across.
+            final float stretch = (float) Math.sin(Math.PI * fraction) * 0.12f;
+            final float scale = 1 + (PRESSED_SCALE - 1) * press;
+            final float halfWidth = width / 2 * scale * (1 + stretch);
+            final float halfHeight = height / 2 * scale * (1 - stretch / 2);
+            knob.set(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight);
+            final float radius = halfHeight;
+            final int alpha = track.enabled ? 255 : 160;
+
+            // The knob turns into clear glass, and its shadow fades.
+            fillPaint.setColor(Color.WHITE);
+            fillPaint.setAlpha(Math.round(alpha * (1 - press * 0.92f)));
+            if (press < 1) {
+                fillPaint.setShadowLayer(4 * density, 0, density,
+                        Color.argb(Math.round((dark ? 60 : 30) * (1 - press)), 0, 0, 0));
+            } else {
+                fillPaint.clearShadowLayer();
+            }
+            canvas.drawRoundRect(knob, radius, radius, fillPaint);
+
+            if (press > 0) {
+                // The thickness of the glass: a soft shade inside the rim, and the rim lit from the top.
+                innerShadePaint.setColor(Color.argb(Math.round(40 * press), 0, 0, 0));
+                knob.inset(1.5f * density, 1.5f * density);
+                canvas.drawRoundRect(knob, radius - 1.5f * density, radius - 1.5f * density, innerShadePaint);
+                knob.inset(-1.5f * density, -1.5f * density);
+
+                rimPaint.setColor(Color.argb(Math.round(230 * press), 255, 255, 255));
+                knob.inset(density / 2, density / 2);
+                canvas.drawRoundRect(knob, radius, radius, rimPaint);
+            }
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return Math.round(THUMB_WIDTH * density);
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return Math.round(SWITCH_HEIGHT * density);
         }
 
         @Override

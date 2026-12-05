@@ -86,6 +86,7 @@ import app.morphe.extension.shared.settings.SharedSettings;
 import app.morphe.extension.shared.settings.preference.about.MorpheAboutPreference;
 import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.CustomDialog;
+import app.morphe.extension.shared.ui.IosSwitches;
 import app.morphe.extension.shared.ui.Dim;
 
 @SuppressWarnings({"unused", "deprecation"})
@@ -173,6 +174,8 @@ public abstract class AbstractPreferenceFragment extends PreferenceFragment {
         if (preference instanceof PreferenceScreen screen) {
             Dialog dialog = screen.getDialog();
             if (dialog != null) {
+                // The switches of the screen get the look of the iOS theme, if it is on.
+                IosSwitches.watch(dialog);
                 ListView listView = dialog.findViewById(android.R.id.list);
                 if (listView != null) {
                     AdapterView.OnItemClickListener originalListener = listView.getOnItemClickListener();

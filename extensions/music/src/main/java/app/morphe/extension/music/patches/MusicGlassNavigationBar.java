@@ -44,7 +44,8 @@ import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
-import app.morphe.extension.shared.ui.glass.IosSwitches;
+import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
+import app.morphe.extension.shared.ui.IosSwitches;
 import app.morphe.extension.shared.ui.glass.LiquidGlass;
 
 /**
@@ -635,6 +636,31 @@ public final class MusicGlassNavigationBar {
     }
 
     /**
+     * The touch of the iOS theme: a glass bubble under the finger, and sliding between the buttons.
+     */
+    private static final GlassTabSwipe.Bar IOS_TOUCH = new GlassTabSwipe.Bar() {
+        @Nullable
+        @Override
+        public View getBar() {
+            return currentPivotBar.get();
+        }
+
+        @Nullable
+        @Override
+        public ViewGroup getTabs() {
+            return currentPivotBar.get() instanceof ViewGroup bar ? MusicGlassNavigationBar.getTabs(bar) : null;
+        }
+
+        @Nullable
+        @Override
+        public GlassCapsuleDrawable getGlass() {
+            View bar = currentPivotBar.get();
+            GlassCapsuleDrawable glass = currentGlass.get();
+            return bar != null && glass != null && bar.getBackground() == glass ? glass : null;
+        }
+    };
+
+    /**
      * @return The parent of the buttons, or null if the bar has none.
      */
     @Nullable
@@ -703,6 +729,10 @@ public final class MusicGlassNavigationBar {
         glass.setTintColor(getTintColor());
         currentGlass = new WeakReference<>(glass);
 
+        if (LiquidGlass.isEnabled()) {
+            GlassTabSwipe.install(pivotBar, IOS_TOUCH);
+        }
+
         // The background and the padding the app gave the navigation bar and its buttons,
         // put back if the bar holds no buttons or is not a horizontal bar at the bottom.
         Drawable[] appBackground = {pivotBar.getBackground()};
@@ -739,6 +769,9 @@ public final class MusicGlassNavigationBar {
 
                 Drawable background = pivotBar.getBackground();
                 ViewGroup tabs = getTabs(pivotBar);
+                if (LiquidGlass.isEnabled()) {
+                    GlassTabSwipe.removeRipples(tabs);
+                }
                 if (GlassNavigationBarLayout.isHorizontalBottomBar(pivotBar) && hasButtons(tabs)) {
                     if (background != glass) {
                         appBackground[0] = background;

@@ -38,9 +38,10 @@ import app.morphe.extension.shared.theme.ThemeUtils;
 import app.morphe.extension.shared.ui.glass.GlassBackdrop;
 import app.morphe.extension.shared.ui.glass.GlassCapsuleDrawable;
 import app.morphe.extension.shared.ui.glass.GlassViewsBehind;
-import app.morphe.extension.shared.ui.glass.IosSwitches;
+import app.morphe.extension.shared.ui.IosSwitches;
 import app.morphe.extension.shared.ui.glass.LiquidGlass;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
+import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
@@ -525,6 +526,10 @@ public final class YouTubeGlassNavigationBar {
         GlassCapsuleDrawable glass = new GlassCapsuleDrawable(pivotBar, capsuleHost, OPACITY_SCALE, false, getRimScale());
         currentDrawable = new WeakReference<>(glass);
 
+        if (IOS_THEME) {
+            GlassTabSwipe.install(pivotBar, IOS_TOUCH);
+        }
+
         // The height the app gives the bar, without the room below the buttons.
         ViewGroup.LayoutParams params = pivotBar.getLayoutParams();
         // The room of this bar, not the stored room, which can be the room of a previous bar,
@@ -571,6 +576,10 @@ public final class YouTubeGlassNavigationBar {
                         }
                     }
                     glass.updateStyle();
+                    if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
+                            && bar.getChildAt(0) instanceof ViewGroup tabs) {
+                        GlassTabSwipe.removeRipples(tabs);
+                    }
 
                     // Without system navigation buttons, the app never sets the room below the buttons,
                     // so it is set here, for the capsule to float above the bottom of the screen.
@@ -681,6 +690,32 @@ public final class YouTubeGlassNavigationBar {
      * Where the capsule is drawn in the navigation bar.
      */
     private static final float IOS_BLUR_RADIUS = Dim.dp(6);
+
+    /**
+     * The touch of the iOS theme: a glass bubble under the finger, and sliding between the buttons.
+     */
+    private static final GlassTabSwipe.Bar IOS_TOUCH = new GlassTabSwipe.Bar() {
+        @Nullable
+        @Override
+        public View getBar() {
+            return currentPivotBar.get();
+        }
+
+        @Nullable
+        @Override
+        public ViewGroup getTabs() {
+            return currentPivotBar.get() instanceof ViewGroup bar && bar.getChildCount() > 0
+                    && bar.getChildAt(0) instanceof ViewGroup tabs ? tabs : null;
+        }
+
+        @Nullable
+        @Override
+        public GlassCapsuleDrawable getGlass() {
+            View bar = currentPivotBar.get();
+            GlassCapsuleDrawable glass = currentDrawable.get();
+            return bar != null && glass != null && bar.getBackground() == glass ? glass : null;
+        }
+    };
 
     private static final class CapsuleHost implements GlassCapsuleDrawable.Host {
         /**
