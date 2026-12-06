@@ -14,3 +14,11 @@
 }
 -dontwarn java.lang.reflect.AnnotatedType
 -dontwarn javax.lang.model.element.Modifier
+# The iOS theme (tools/ios-glass): the window extensions are given by the device, and Compose refers to
+# classes of the framework that older versions of Android have.
+-dontwarn androidx.window.extensions.**
+-dontwarn androidx.window.sidecar.**
+-dontwarn android.view.RenderNode
+-dontwarn android.view.DisplayListCanvas
+-dontwarn android.view.HardwareCanvas
+-dontwarn app.morphe.iosglass.lib.**

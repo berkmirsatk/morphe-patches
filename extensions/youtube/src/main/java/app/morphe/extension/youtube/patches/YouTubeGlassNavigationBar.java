@@ -536,7 +536,10 @@ public final class YouTubeGlassNavigationBar {
         if (IOS_THEME) {
             // The tab bar of iOS is a view of its own over the app. The bar of the app keeps its place and
             // height, so the pages and the miniplayer are laid out as before, but it is not shown.
-            IosTabBarView.attach(pivotBar, IOS_BAR);
+            // Kyant's Liquid Glass in Compose, or the tab bar drawn by hand if Compose cannot start.
+            if (!app.morphe.iosglass.IosGlass.attachTabBar(pivotBar, IOS_GLASS_BAR)) {
+                IosTabBarView.attach(pivotBar, IOS_BAR);
+            }
         }
 
         // The height the app gives the bar, without the room below the buttons.
@@ -890,6 +893,66 @@ public final class YouTubeGlassNavigationBar {
         @Override
         public boolean isTintable(View icon) {
             return icon.getId() == BUTTON_ICONS[1];
+        }
+    };
+
+    /**
+     * The bar of the app, for the tab bar of Kyant's Liquid Glass (app.morphe.iosglass).
+     */
+    private static final app.morphe.iosglass.TabBarHost IOS_GLASS_BAR = new app.morphe.iosglass.TabBarHost() {
+        @Nullable
+        @Override
+        public View bar() {
+            return currentPivotBar.get();
+        }
+
+        @Override
+        public List<View> tabs() {
+            return IOS_BAR.getTabs();
+        }
+
+        @Override
+        public int selectedIndex() {
+            return IOS_BAR.getTabs().indexOf(getSelectedTabView());
+        }
+
+        @Nullable
+        @Override
+        public View icon(View tab) {
+            return IOS_TABS.getIcon(tab);
+        }
+
+        @Override
+        public boolean isTintable(View icon) {
+            return icon.getId() == BUTTON_ICONS[1];
+        }
+
+        @Override
+        public String label(View tab) {
+            android.widget.TextView label = IOS_TABS.getLabel(tab);
+            return label == null || label.getText() == null ? "" : label.getText().toString();
+        }
+
+        @Override
+        public void select(View tab) {
+            IOS_BAR.click(tab);
+        }
+
+        @Override
+        public boolean isDark() {
+            return IOS_TABS.isDark();
+        }
+
+        @Override
+        public int accentColor() {
+            return LiquidGlass.getAccentColor();
+        }
+
+        @Nullable
+        @Override
+        public View excluded() {
+            View bar = currentPivotBar.get();
+            return bar == null || WATCH_PLAYER == 0 ? null : bar.getRootView().findViewById(WATCH_PLAYER);
         }
     };
 

@@ -1,0 +1,7 @@
+-keep class app.morphe.iosglass.IosGlass { public *; }
+-keep interface app.morphe.iosglass.TabBarHost { *; }
+-keepattributes *
+-dontobfuscate
+-dontoptimize
+-dontwarn **
+-ignorewarnings
