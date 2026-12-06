@@ -13,6 +13,7 @@ dependencies {
     testImplementation(project(":extensions:shared-youtube:library"))
     compileOnly(libs.morphe.extensions.library)
     compileOnly(project(":extensions:shared-youtube:library"))
+    compileOnly(files("../ios-glass/libs/ios-glass.jar"))
     compileOnly(project(":extensions:shared-youtube:stub"))
     compileOnly(project(":extensions:shared:library"))
     compileOnly(project(":extensions:youtube:stub"))
