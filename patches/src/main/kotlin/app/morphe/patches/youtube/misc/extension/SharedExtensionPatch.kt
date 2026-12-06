@@ -20,7 +20,7 @@ private const val YOUTUBE_APPLICATION_CLASS_TYPE =
 val sharedExtensionPatch = patch {
     dependsOn(
         baseSharedExtensionPatch(
-            listOf("youtube", "shared-youtube"),
+            listOf("youtube", "shared-youtube", "ios-glass"),
             applicationInitHook,
             applicationInitOnCreateHook
         )

@@ -27,9 +27,8 @@ dependencies {
     implementation(libs.protobuf.javalite)
     implementation(libs.quackjs.java)
     implementation(project(":extensions:shared:library"))
-    // The tab bar of the iOS theme: Compose and Kyant's Liquid Glass, built by tools/ios-glass and moved under
-    // app.morphe.iosglass.lib so they never clash with the libraries inside the app.
-    api(files("libs/ios-glass.jar"))
+    // The tab bar of the iOS theme, an extension of its own (extensions/ios-glass).
+    compileOnly(files("../../ios-glass/libs/ios-glass.jar"))
     compileOnly(project(":extensions:shared-youtube:stub"))
 }
 

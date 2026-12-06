@@ -5,7 +5,7 @@ import app.morphe.patches.music.misc.extension.hooks.youTubeMusicApplicationInit
 import app.morphe.patches.all.misc.extension.sharedExtensionPatch
 
 val sharedExtensionPatch = sharedExtensionPatch(
-    listOf("music", "shared-youtube"),
+    listOf("music", "shared-youtube", "ios-glass"),
     youTubeMusicApplicationInitHook,
     youTubeMusicApplicationInitOnCreateHook
 )
