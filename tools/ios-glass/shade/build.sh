@@ -16,3 +16,8 @@ $GRADLE :shade:shadowJar --no-daemon -q
 rm -rf shade/out/patch && mkdir -p shade/out/patch
 javac --release 11 -nowarn -cp shade/dist/ios-glass.jar -d shade/out/patch $(find shade/patch -name '*.java')
 (cd shade/out/patch && jar uf ../../dist/ios-glass.jar $(find . -name '*.class'))
+# The patcher writes the classes into dex files of an older format, where a static method of an interface cannot be
+# called: D8 moves them, and the default methods, into classes of their own, as for Android 6.
+D8="java -cp $SDK/build-tools/37.0.0/lib/d8.jar com.android.tools.r8.D8"
+$D8 --classfile --release --min-api 23 --lib $LIB --output shade/out/desugared.jar shade/dist/ios-glass.jar > shade/out/d8.log 2>&1
+cp shade/out/desugared.jar shade/dist/ios-glass.jar
