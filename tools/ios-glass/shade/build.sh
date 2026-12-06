@@ -12,3 +12,7 @@ rm -rf shade/out && mkdir -p shade/out
 $R8 --classfile --release --lib $LIB --pg-conf shade/keep.pro --pg-conf shade/consumer.pro \
     --output shade/out/shrunk.jar bundle/build/glass-classes/*.jar > shade/out/r8.log 2>&1
 $GRADLE :shade:shadowJar --no-daemon -q
+# The service loaders do not work in an extension: the loader of the main dispatcher is replaced.
+rm -rf shade/out/patch && mkdir -p shade/out/patch
+javac --release 11 -nowarn -cp shade/dist/ios-glass.jar -d shade/out/patch $(find shade/patch -name '*.java')
+(cd shade/out/patch && jar uf ../../dist/ios-glass.jar $(find . -name '*.class'))
