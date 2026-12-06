@@ -569,7 +569,7 @@ The ID of the video you watch is sent to the Return YouTube Dislike API, and you
     <string name="morphe_navigation_bar_glass_size_width">Maximum width</string>
     <string name="morphe_navigation_bar_glass_title">Enable glass navigation bar</string>
     <string name="morphe_ios_theme_title">iOS theme</string>
-    <string name="morphe_ios_theme_summary">Makes the app look like iOS: a floating Liquid Glass tab bar with a separate search button, glass miniplayer and menus, and iOS switches. Restart the app after changing</string>
+    <string name="morphe_ios_theme_summary">Makes the app look like iOS: a floating Liquid Glass tab bar, glass miniplayer and menus, and iOS switches. Restart the app after changing</string>
     <string name="morphe_ios_theme_accent_color_title">iOS theme accent color</string>
     <string name="morphe_ios_theme_accent_color_summary">The color of the selected tab of the tab bar. iOS blue by default</string>
     <string name="morphe_positive_number_invalid">Value must be a positive number</string>

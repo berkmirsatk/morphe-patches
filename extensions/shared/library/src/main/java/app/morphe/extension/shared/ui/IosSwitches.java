@@ -165,16 +165,17 @@ public final class IosSwitches {
             styleSwitches(decor);
         };
 
-        decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-            @Override
-            public void onGlobalLayout() {
-                if (scheduled[0]) return;
-                scheduled[0] = true;
-                final long wait = Math.max(0,
-                        SEARCH_INTERVAL_MILLISECONDS - (System.currentTimeMillis() - lastSearch[0]));
-                decor.postDelayed(search, wait);
-            }
-        });
+        final Runnable schedule = () -> {
+            if (scheduled[0]) return;
+            scheduled[0] = true;
+            final long wait = Math.max(0,
+                    SEARCH_INTERVAL_MILLISECONDS - (System.currentTimeMillis() - lastSearch[0]));
+            decor.postDelayed(search, wait);
+        };
+        ViewTreeObserver observer = decor.getViewTreeObserver();
+        observer.addOnGlobalLayoutListener(schedule::run);
+        // A scrolled list adds its rows without a layout of the window, so a scroll searches too.
+        observer.addOnScrollChangedListener(schedule::run);
         decor.post(search);
     }
 
