@@ -102,11 +102,36 @@ object IosGlass {
             for (i in 0 until content.childCount) {
                 if (content.getChildAt(i).getTag(TAG_KEY) == TAG_VALUE) return true
             }
-            TabBarOverlay(activity, content, host).attach()
+            try {
+                TabBarOverlay(activity, content, host).attach()
+            } catch (ex: Throwable) {
+                // Nothing half made is left over.
+                for (i in content.childCount - 1 downTo 0) {
+                    if (content.getChildAt(i).getTag(TAG_KEY) == TAG_VALUE) content.removeViewAt(i)
+                }
+                throw ex
+            }
             true
         } catch (ex: Throwable) {
             android.util.Log.e("Morphe", "iOS glass tab bar failure", ex)
+            showError(bar.context, ex)
             false
+        }
+    }
+
+    /**
+     * Shows why the tab bar could not start, so it can be reported.
+     */
+    private fun showError(context: Context, ex: Throwable) {
+        try {
+            var cause: Throwable = ex
+            while (cause.cause != null && cause.cause !== cause) cause = cause.cause!!
+            val frame = cause.stackTrace.firstOrNull { it.className.startsWith("app.morphe") }
+                ?: cause.stackTrace.firstOrNull()
+            val text = "iOS glass: ${cause.javaClass.simpleName}: ${cause.message}\n" +
+                "${frame?.className?.substringAfterLast('.')}.${frame?.methodName}:${frame?.lineNumber}"
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+        } catch (_: Throwable) {
         }
     }
 
