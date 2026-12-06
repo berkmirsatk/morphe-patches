@@ -123,7 +123,7 @@ public final class IosTabBarView extends View {
      */
     private static final float BUBBLE_OVERFLOW_Y = Dim.dp(9);
     private static final float BUBBLE_OVERFLOW_X = Dim.dp(12);
-    private static final float BLUR_RADIUS = Dim.dp(6);
+    private static final float BLUR_RADIUS = Dim.dp(14);
 
     private final Host host;
     private final int touchSlop;
@@ -326,7 +326,7 @@ public final class IosTabBarView extends View {
         canvas.restoreToCount(save);
 
         // A faint tint of the theme over the glass.
-        fillPaint.setColor(dark ? Color.argb(46, 0, 0, 0) : Color.argb(70, 255, 255, 255));
+        fillPaint.setColor(dark ? Color.argb(110, 18, 18, 20) : Color.argb(140, 250, 250, 252));
         canvas.drawRoundRect(capsule, radius, radius, fillPaint);
         if (!lens) {
             // Before Android 13, a lit rim instead of the lens.
@@ -337,8 +337,8 @@ public final class IosTabBarView extends View {
 
         // The pill of the selected button, which turns into clear glass as it is lifted.
         pillPaint.setColor(dark
-                ? Color.argb(Math.round(38 * (1 - lifted * 0.6f)), 255, 255, 255)
-                : Color.argb(Math.round(22 * (1 - lifted * 0.6f)), 0, 0, 0));
+                ? Color.argb(Math.round(52 * (1 - lifted * 0.7f)), 255, 255, 255)
+                : Color.argb(Math.round(26 * (1 - lifted * 0.7f)), 0, 0, 0));
         canvas.drawRoundRect(pill, pillRadius, pillRadius, pillPaint);
         if (lifted > 0.01f) {
             bubbleFillPaint.setColor(Color.argb(Math.round((dark ? 14 : 40) * lifted), 255, 255, 255));
@@ -360,7 +360,8 @@ public final class IosTabBarView extends View {
         float width = slot - 2 * PILL_INSET;
         float height = capsule.height() - 2 * PILL_INSET;
         final float lifted = lift.value;
-        width += 2 * BUBBLE_OVERFLOW_X * lifted;
+        // Lifted, the pill is a wide bubble, as on iOS.
+        width += (slot * 0.3f + 2 * BUBBLE_OVERFLOW_X) * lifted;
         height += 2 * (PILL_INSET + BUBBLE_OVERFLOW_Y) * lifted;
 
         // Stretched along its way by its speed, like a drop.
