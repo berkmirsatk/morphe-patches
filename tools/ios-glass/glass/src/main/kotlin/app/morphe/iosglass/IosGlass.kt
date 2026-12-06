@@ -100,14 +100,14 @@ object IosGlass {
             val activity = findActivity(bar.context) ?: return false
             val content = activity.findViewById<ViewGroup>(android.R.id.content) as? FrameLayout ?: return false
             for (i in 0 until content.childCount) {
-                if (content.getChildAt(i).getTag(TAG_KEY) == TAG_VALUE) return true
+                if (content.getChildAt(i) in overlays) return true
             }
             try {
                 TabBarOverlay(activity, content, host).attach()
             } catch (ex: Throwable) {
                 // Nothing half made is left over.
                 for (i in content.childCount - 1 downTo 0) {
-                    if (content.getChildAt(i).getTag(TAG_KEY) == TAG_VALUE) content.removeViewAt(i)
+                    if (content.getChildAt(i) in overlays) content.removeViewAt(i)
                 }
                 throw ex
             }
@@ -144,9 +144,11 @@ object IosGlass {
         return null
     }
 
-    // A tag that marks the overlay. A key of the framework, so it is a valid resource id in any app.
-    internal val TAG_KEY = android.R.id.custom
-    internal const val TAG_VALUE = "morphe_ios_glass_tab_bar"
+    /**
+     * The overlays laid over the activities. Not marked with a tag of the view: the key of a tag must be an id
+     * of the app itself.
+     */
+    internal val overlays: MutableSet<View> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
 }
 
 /**
@@ -225,7 +227,7 @@ private class TabBarOverlay(
     private val ownLocation = IntArray(2)
 
     fun attach() {
-        view.setTag(IosGlass.TAG_KEY, IosGlass.TAG_VALUE)
+        IosGlass.overlays.add(view)
         view.setViewTreeLifecycleOwner(owner)
         view.setViewTreeSavedStateRegistryOwner(owner)
 
@@ -382,8 +384,8 @@ private class TabBarOverlay(
                             (color.alpha * 255).toInt(), (color.red * 255).toInt(),
                             (color.green * 255).toInt(), (color.blue * 255).toInt()
                         )
-                        if (icon.getTag(TINT_KEY) != argb) {
-                            icon.setTag(TINT_KEY, argb)
+                        if (iconColors[icon] != argb) {
+                            iconColors[icon] = argb
                             icon.setColorFilter(argb, android.graphics.PorterDuff.Mode.SRC_IN)
                         }
                     }
@@ -403,8 +405,8 @@ private class TabBarOverlay(
         )
     }
 
-    private companion object {
-        // A key of the framework for the tint of an icon, a valid resource id in any app.
-        val TINT_KEY = android.R.id.icon
-    }
+    /**
+     * The colors the icons were tinted with.
+     */
+    private val iconColors = java.util.WeakHashMap<View, Int>()
 }
