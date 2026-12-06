@@ -248,6 +248,7 @@ public final class LiquidGlass {
         private final RectF lastBubble = new RectF();
         private float lastBubbleProgress = -1;
         private float lastRadius = -1;
+        private float lastOffsetY;
         private boolean lastDark;
         @Nullable
         private RenderEffect effect;
@@ -269,9 +270,9 @@ public final class LiquidGlass {
          * @return The effect of the pending capsule, or null if it did not change since the last call.
          */
         @Nullable
-        public RenderEffect update(RenderEffect blur, boolean blurChanged) {
+        public RenderEffect update(RenderEffect blur, boolean blurChanged, float offsetY) {
             final RectF capsule = pendingCapsule;
-            if (!blurChanged && effect != null && capsule.equals(lastCapsule)
+            if (!blurChanged && effect != null && capsule.equals(lastCapsule) && offsetY == lastOffsetY
                     && pendingAccessory.equals(lastAccessory)
                     && pendingBubble.equals(lastBubble) && pendingBubbleProgress == lastBubbleProgress
                     && pendingRadius == lastRadius && pendingDark == lastDark) {
@@ -279,17 +280,19 @@ public final class LiquidGlass {
             }
             lastCapsule.set(capsule);
             lastAccessory.set(pendingAccessory);
+            lastOffsetY = offsetY;
             lastBubble.set(pendingBubble);
             lastBubbleProgress = pendingBubbleProgress;
             lastRadius = pendingRadius;
             lastDark = pendingDark;
 
-            shader.setFloatUniform("rect", capsule.left, capsule.top, capsule.right, capsule.bottom);
-            shader.setFloatUniform("rect2", pendingAccessory.left, pendingAccessory.top,
-                    pendingAccessory.right, pendingAccessory.bottom);
+            // The node of the backdrop can start above the view, by offsetY.
+            shader.setFloatUniform("rect", capsule.left, capsule.top + offsetY, capsule.right, capsule.bottom + offsetY);
+            shader.setFloatUniform("rect2", pendingAccessory.left, pendingAccessory.top + offsetY,
+                    pendingAccessory.right, pendingAccessory.bottom + offsetY);
             shader.setFloatUniform("radius", pendingRadius);
-            shader.setFloatUniform("rect3", pendingBubble.left, pendingBubble.top,
-                    pendingBubble.right, pendingBubble.bottom);
+            shader.setFloatUniform("rect3", pendingBubble.left, pendingBubble.top + offsetY,
+                    pendingBubble.right, pendingBubble.bottom + offsetY);
             shader.setFloatUniform("radius3", pendingBubbleRadius);
             shader.setFloatUniform("bubble", pendingBubbleProgress);
             shader.setFloatUniform("dark", pendingDark ? 1 : 0);

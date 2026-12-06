@@ -822,7 +822,8 @@ public final class GlassCapsuleDrawable extends Drawable {
             verticalInset = INDICATOR_INSET - (INDICATOR_INSET + BUBBLE_OVERFLOW) * press;
         }
 
-        indicatorRect.set(left, Math.max(getBounds().top, capsule.top + verticalInset), right,
+        // The bubble can reach above the top of the view: the host lets the view draw there.
+        indicatorRect.set(left, capsule.top + verticalInset, right,
                 Math.min(getBounds().bottom, capsule.bottom - verticalInset));
         if (indicatorRect.height() <= 0) return;
         // The corners follow the corners of the capsule, half the height with a round capsule.

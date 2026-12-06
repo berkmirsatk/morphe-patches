@@ -105,6 +105,30 @@ public final class GlassBackdrop {
     private Object lens;
     private boolean lensApplied;
 
+    /**
+     * Room recorded above the view, for glass that is drawn above its top, such as the bubble of a touch.
+     */
+    private int extraTop;
+
+    /**
+     * A view left out of what is recorded, such as the player, or null.
+     */
+    @Nullable
+    private static java.lang.ref.WeakReference<View> excluded;
+
+    public void setExtraTop(int extraTop) {
+        this.extraTop = Math.max(0, extraTop);
+    }
+
+    public void setExcluded(@Nullable View view) {
+        excluded = view == null ? null : new java.lang.ref.WeakReference<>(view);
+    }
+
+    private static boolean isExcluded(View view) {
+        java.lang.ref.WeakReference<View> reference = excluded;
+        return reference != null && reference.get() == view;
+    }
+
     public GlassBackdrop(String name, float blurRadius) {
         node = new RenderNode(name);
         setBlurRadius(blurRadius);
@@ -141,7 +165,7 @@ public final class GlassBackdrop {
                     currentLens = new LiquidGlass.Lens(target.getResources().getDisplayMetrics().density);
                     lens = currentLens;
                 }
-                RenderEffect effect = currentLens.update(blurEffect, blurChanged || !lensApplied);
+                RenderEffect effect = currentLens.update(blurEffect, blurChanged || !lensApplied, extraTop);
                 blurChanged = false;
                 if (effect != null) {
                     node.setRenderEffect(effect);
@@ -200,6 +224,7 @@ public final class GlassBackdrop {
     }
 
     private static void drawSkippingSurfaceViews(Canvas canvas, View view) {
+        if (isExcluded(view)) return;
         if (!(view instanceof ViewGroup group) || !holdsSurfaceView(group)) {
             view.draw(canvas);
             return;
@@ -224,7 +249,7 @@ public final class GlassBackdrop {
 
         for (int i = 0, count = group.getChildCount(); i < count; i++) {
             View child = group.getChildAt(i);
-            if (!isDrawn(child)) continue;
+            if (!isDrawn(child) || isExcluded(child)) continue;
 
             final int width = child.getWidth();
             final int height = child.getHeight();
@@ -255,7 +280,7 @@ public final class GlassBackdrop {
         hash = 31 * hash + group.getScrollY();
         for (int i = 0, count = group.getChildCount(); i < count; i++) {
             View child = group.getChildAt(i);
-            if (!isDrawn(child)) continue;
+            if (!isDrawn(child) || isExcluded(child)) continue;
 
             child.getMatrix().getValues(MATRIX_VALUES);
             hash = 31 * hash + System.identityHashCode(child);
@@ -320,7 +345,7 @@ public final class GlassBackdrop {
             // Reuse the last recorded blur instead of drawing a solid fill, because drawing a dirty
             // view on a hardware canvas updates its live RenderNode and would make it flicker solid.
             if (!recording && node.hasDisplayList()
-                    && node.getWidth() == width && node.getHeight() == height) {
+                    && node.getWidth() == width && node.getHeight() == height + extraTop) {
                 canvas.drawRenderNode(node);
             } else {
                 canvas.drawColor(background);
@@ -332,9 +357,11 @@ public final class GlassBackdrop {
         }
 
         target.getLocationInWindow(targetLocation);
-        node.setPosition(0, 0, width, height);
+        // The room above the view is recorded too: the node starts above the view.
+        targetLocation[1] -= extraTop;
+        node.setPosition(0, -extraTop, width, height);
         updateLens(target);
-        RecordingCanvas recordingCanvas = node.beginRecording(width, height);
+        RecordingCanvas recordingCanvas = node.beginRecording(width, height + extraTop);
         recordingCanvas.drawColor(background);
         recording = true;
         recordingDepth++;

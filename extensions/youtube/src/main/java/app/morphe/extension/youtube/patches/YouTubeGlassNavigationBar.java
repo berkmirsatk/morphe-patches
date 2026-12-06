@@ -175,7 +175,8 @@ public final class YouTubeGlassNavigationBar {
      * Height of the capsule, in percent of the height the app gives the bar
      * or of the height its buttons need, if they need more.
      */
-    private static final int HEIGHT_PERCENT = 100;
+    // The capsule of the tab bar of iOS is taller than the bar of the app.
+    private static final int HEIGHT_PERCENT = 110;
 
     /**
      * The most width of the capsule, in percent of the width of the bar.
@@ -612,23 +613,11 @@ public final class YouTubeGlassNavigationBar {
                     // of the bar are hidden.
                     if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
-                        // The tab bar of iOS draws the buttons itself (IosTabBar): the buttons of the app are
-                        // all kept, not shown, and the bar is as tall as the capsule with room above it for
-                        // the bubble of a touch.
-                        GlassNavigationBarLayout.showHiddenButtons(hiddenButtons);
+                        // The tab bar of iOS draws the buttons itself (IosTabBar) in the capsule, which keeps the
+                        // height the layout below gives it. The buttons of the app are kept, but not shown.
                         if (tabs.getAlpha() != 0) tabs.setAlpha(0);
-                        capsuleHost.capsuleTop = IOS_TOP_ROOM;
-                        final int delta = baseHeight > 0 ? IosTabBar.CAPSULE_HEIGHT + IOS_TOP_ROOM - baseHeight : 0;
-                        if (delta != heightDelta) {
-                            heightDelta = delta;
-                            pivotBar.requestLayout();
-                            layoutChanged = true;
-                        }
-                        if (pivotBar.getPaddingLeft() != 0 || pivotBar.getPaddingTop() != 0
-                                || pivotBar.getPaddingRight() != 0) {
-                            pivotBar.setPadding(0, 0, 0, pivotBar.getPaddingBottom());
-                            layoutChanged = true;
-                        }
+                        // The bubble of a touch reaches out of the top of the bar.
+                        allowDrawingAbove(pivotBar);
                         if (iosTabBar != null) {
                             if (pivotBar.getForeground() != iosTabBar) pivotBar.setForeground(iosTabBar);
                             final int hash = iosTabBar.contentHash();
@@ -637,7 +626,8 @@ public final class YouTubeGlassNavigationBar {
                                 iosTabBar.invalidateSelf();
                             }
                         }
-                    } else if (pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
+                    }
+                    if (pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
                         GlassNavigationBarLayout.Buttons buttons = GlassNavigationBarLayout.measureButtons(
                                 tabs, BUTTON_ICONS, BUTTON_LABEL, hiddenButtons);
@@ -818,7 +808,7 @@ public final class YouTubeGlassNavigationBar {
         @Nullable
         @Override
         public View getAccessoryTab() {
-            return getSearchTab();
+            return null;
         }
 
         @Override
@@ -843,6 +833,17 @@ public final class YouTubeGlassNavigationBar {
     private static WeakReference<IosTabBar> currentTabBar = new WeakReference<>(null);
 
     /**
+     * Lets the bar draw above its top, for the bubble of a touch: the two groups above it do not cut it.
+     */
+    private static void allowDrawingAbove(View pivotBar) {
+        View child = pivotBar;
+        for (int i = 0; i < 2 && child.getParent() instanceof ViewGroup parent; i++) {
+            if (parent.getClipChildren()) parent.setClipChildren(false);
+            child = parent;
+        }
+    }
+
+    /**
      * Room above the capsule, for the bubble of a touch, which reaches out of it.
      */
     private static final int IOS_TOP_ROOM = Math.round(GlassCapsuleDrawable.BUBBLE_OVERFLOW);
@@ -860,7 +861,8 @@ public final class YouTubeGlassNavigationBar {
         @Nullable
         @Override
         public View getAccessory() {
-            return getSearchTab();
+            // Search is the last button of the capsule.
+            return null;
         }
 
         @Nullable
@@ -1008,17 +1010,20 @@ public final class YouTubeGlassNavigationBar {
 
             final int background = ThemeUtils.getAppBackgroundColor();
             try {
-                // The player is left out: its layout covers the page with black behind a small player,
-                // such as the floating miniplayer, which would make the glass dark.
+                GlassViewsBehind.collect(host, null, viewsBehind);
+                // The player is left out: it is black around the video, such as around the floating
+                // miniplayer, which would make the glass dark.
                 View player = WATCH_PLAYER != 0 ? host.getRootView().findViewById(WATCH_PLAYER) : null;
-                GlassViewsBehind.collect(host, player, viewsBehind);
                 if (viewsBehind.isEmpty()) {
                     canvas.drawColor(background);
                     return;
                 }
                 if (backdrop == null) {
                     backdrop = new GlassBackdrop("IosGlassNavigationBar", IOS_BLUR_RADIUS);
+                    // The page above the bar, for the bubble of a touch, which reaches out of it.
+                    backdrop.setExtraTop(IOS_TOP_ROOM);
                 }
+                backdrop.setExcluded(player);
                 backdrop.draw(canvas, host, viewsBehind, background);
             } catch (Exception ex) {
                 // The bar goes back to the blurred background of the app.

@@ -120,7 +120,8 @@ public final class MinimalMiniplayerPatch {
     /**
      * A docked bar sits against the edges, so it has no rounded corners.
      */
-    private static final int GLASS_CORNER_RADIUS = DOCKED ? 0 : Dim.dp16;
+    // The iOS theme: a pill, like the tab bar.
+    private static final int GLASS_CORNER_RADIUS = DOCKED ? 0 : Dim.dp(30);
 
     /**
      * Room around the video of type 1, so it sits inside the rounded glass with corners that follow it.
@@ -135,7 +136,7 @@ public final class MinimalMiniplayerPatch {
     private static final float GLASS_OPACITY_SCALE =
             SeekBarPreference.clampToRange(Settings.NAVIGATION_BAR_GLASS_OPACITY) / 50f;
 
-    private static final float GLASS_BLUR_RADIUS = Dim.dp20;
+    private static final float GLASS_BLUR_RADIUS = Dim.dp(8);
 
     /**
      * In landscape the glass bar is as wide as the capsule of the glass navigation bar, at least this wide,

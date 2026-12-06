@@ -81,14 +81,16 @@ public final class IosTabBar extends Drawable {
     }
 
     // Sizes of the tab bar of iOS 26.
-    public static final int CAPSULE_HEIGHT = Dim.dp(62);
-    private static final int SIDE_MARGIN = Dim.dp(20);
+    private static final int SIDE_MARGIN = Dim.dp(16);
     private static final int ACCESSORY_GAP = Dim.dp(10);
     private static final int ICON_SIZE = Dim.dp(26);
     private static final int ACCESSORY_ICON_SIZE = Dim.dp(24);
-    private static final int ICON_TOP = Dim.dp(9);
-    private static final int LABEL_BOTTOM = Dim.dp(10);
-    private static final float LABEL_SIZE = Dim.dp(10);
+    /**
+     * Room between the icon and its label.
+     */
+    private static final int LABEL_GAP = Dim.dp(4);
+    private static final float LABEL_SIZE = Dim.dp(12);
+    private static final float MIN_LABEL_SIZE = Dim.dp(9);
     /**
      * Room between the buttons at the ends and the ends of the capsule.
      */
@@ -221,22 +223,40 @@ public final class IosTabBar extends Drawable {
         final int normal = source.isDark() ? 0xFFFFFFFF : 0xFF000000;
         View selected = source.getSelected();
 
+        // The icon and the label are in the middle of the capsule, as one block.
+        labelPaint.setTextSize(LABEL_SIZE);
+        Paint.FontMetrics metrics = labelPaint.getFontMetrics();
+        final float labelHeight = metrics.descent - metrics.ascent;
+        final float blockTop = capsule.centerY() - (ICON_SIZE + LABEL_GAP + labelHeight) / 2;
+        final float iconCenterY = blockTop + ICON_SIZE / 2f;
+        final float baseline = blockTop + ICON_SIZE + LABEL_GAP - metrics.ascent;
+
         for (View tab : tabs) {
             if (!getSlot(tab, slot)) continue;
             final int color = tab == selected ? accent : normal;
 
             View icon = source.getIcon(tab);
             if (icon != null) {
-                drawView(canvas, icon, slot.centerX(), slot.top + ICON_TOP + ICON_SIZE / 2f, ICON_SIZE);
+                drawView(canvas, icon, slot.centerX(), iconCenterY, ICON_SIZE);
             }
 
             TextView label = source.getLabel(tab);
             if (label != null && !TextUtils.isEmpty(label.getText())) {
                 labelPaint.setColor(color);
                 labelPaint.setTypeface(label.getTypeface());
-                CharSequence text = TextUtils.ellipsize(label.getText(), new android.text.TextPaint(labelPaint),
-                        slot.width() - Dim.dp(4), TextUtils.TruncateAt.END);
-                canvas.drawText(text.toString(), slot.centerX(), slot.bottom - LABEL_BOTTOM, labelPaint);
+                // A long label is made smaller to fit, as on iOS, and only then cut.
+                final String text = label.getText().toString();
+                final float room = slot.width() - Dim.dp(6);
+                float size = LABEL_SIZE;
+                labelPaint.setTextSize(size);
+                final float width = labelPaint.measureText(text);
+                if (width > room && width > 0) {
+                    size = Math.max(MIN_LABEL_SIZE, size * room / width);
+                    labelPaint.setTextSize(size);
+                }
+                CharSequence fitted = TextUtils.ellipsize(text, new android.text.TextPaint(labelPaint),
+                        room, TextUtils.TruncateAt.END);
+                canvas.drawText(fitted.toString(), slot.centerX(), baseline, labelPaint);
             }
         }
 
