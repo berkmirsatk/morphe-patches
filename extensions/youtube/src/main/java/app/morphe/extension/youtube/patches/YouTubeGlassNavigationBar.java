@@ -43,6 +43,7 @@ import app.morphe.extension.shared.ui.LiquidGlass;
 import app.morphe.extension.shared.ui.glass.GlassNavigationBarLayout;
 import app.morphe.extension.shared.ui.glass.GlassTabSwipe;
 import app.morphe.extension.shared.ui.glass.IosTabBar;
+import app.morphe.extension.shared.ui.glass.IosTabBarView;
 import app.morphe.extension.youtube.patches.NavigationBarPatch.NavigationBarStyle;
 import app.morphe.extension.youtube.settings.Settings;
 import app.morphe.extension.youtube.shared.NavigationBar;
@@ -533,7 +534,9 @@ public final class YouTubeGlassNavigationBar {
         currentTabBar = new WeakReference<>(iosTabBar);
         final int[] iosTabBarHash = {0};
         if (IOS_THEME) {
-            GlassTabSwipe.install(pivotBar, IOS_TOUCH);
+            // The tab bar of iOS is a view of its own over the app. The bar of the app keeps its place and
+            // height, so the pages and the miniplayer are laid out as before, but it is not shown.
+            IosTabBarView.attach(pivotBar, IOS_BAR);
         }
 
         // The height the app gives the bar, without the room below the buttons.
@@ -585,7 +588,7 @@ public final class YouTubeGlassNavigationBar {
                     if (IOS_THEME && pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
                         GlassTabSwipe.removeRipples(tabs);
-                        styleTabs(pivotBar, tabs, capsuleHost);
+                        // The tab bar of iOS colors the icons itself.
                     }
 
                     // Without system navigation buttons, the app never sets the room below the buttons,
@@ -615,17 +618,7 @@ public final class YouTubeGlassNavigationBar {
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
                         // The tab bar of iOS draws the buttons itself (IosTabBar) in the capsule, which keeps the
                         // height the layout below gives it. The buttons of the app are kept, but not shown.
-                        if (tabs.getAlpha() != 0) tabs.setAlpha(0);
-                        // The bubble of a touch reaches out of the top of the bar.
-                        allowDrawingAbove(pivotBar);
-                        if (iosTabBar != null) {
-                            if (pivotBar.getForeground() != iosTabBar) pivotBar.setForeground(iosTabBar);
-                            final int hash = iosTabBar.contentHash();
-                            if (hash != iosTabBarHash[0]) {
-                                iosTabBarHash[0] = hash;
-                                iosTabBar.invalidateSelf();
-                            }
-                        }
+                        if (pivotBar.getAlpha() != 0) pivotBar.setAlpha(0);
                     }
                     if (pivotBar instanceof ViewGroup bar && bar.getChildCount() > 0
                             && bar.getChildAt(0) instanceof ViewGroup tabs) {
@@ -755,6 +748,13 @@ public final class YouTubeGlassNavigationBar {
      * small labels, and search as a round button of its own, without its label, in the middle of its glass.
      */
     private static void styleTabs(View pivotBar, ViewGroup tabs, CapsuleHost capsuleHost) {
+        tintIcons(tabs);
+    }
+
+    /**
+     * The icons of the buttons in the colors of the tab bar of iOS: the selected one in the accent color.
+     */
+    private static void tintIcons(ViewGroup tabs) {
         final int accent = LiquidGlass.getAccentColor();
         final int normal = ShortsPlayerState.isOpen() || Utils.isDarkModeEnabled()
                 ? android.graphics.Color.WHITE
@@ -831,6 +831,87 @@ public final class YouTubeGlassNavigationBar {
     };
 
     private static WeakReference<IosTabBar> currentTabBar = new WeakReference<>(null);
+
+    /**
+     * The bar of the app, for the tab bar of iOS (IosTabBarView).
+     */
+    private static final IosTabBarView.Host IOS_BAR = new IosTabBarView.Host() {
+        @Nullable
+        @Override
+        public View getBar() {
+            return currentPivotBar.get();
+        }
+
+        @Override
+        public List<View> getTabs() {
+            List<View> shown = new ArrayList<>();
+            ViewGroup tabs = IOS_TOUCH.getTabs();
+            if (tabs == null) return shown;
+            for (int i = 0, count = tabs.getChildCount(); i < count; i++) {
+                View tab = tabs.getChildAt(i);
+                if (tab.getVisibility() == View.VISIBLE) shown.add(tab);
+            }
+            return shown;
+        }
+
+        @Nullable
+        @Override
+        public View getSelected() {
+            return getSelectedTabView();
+        }
+
+        @Nullable
+        @Override
+        public View getIcon(View tab) {
+            return IOS_TABS.getIcon(tab);
+        }
+
+        @Nullable
+        @Override
+        public android.widget.TextView getLabel(View tab) {
+            return IOS_TABS.getLabel(tab);
+        }
+
+        @Override
+        public void click(View tab) {
+            if (!clickIn(tab)) tab.performClick();
+        }
+
+        @Override
+        public void longClick(View tab) {
+            longClickIn(tab);
+        }
+
+        @Override
+        public boolean isDark() {
+            return IOS_TABS.isDark();
+        }
+
+        @Override
+        public boolean isTintable(View icon) {
+            return icon.getId() == BUTTON_ICONS[1];
+        }
+    };
+
+    private static boolean clickIn(View view) {
+        if (view.hasOnClickListeners()) return view.performClick();
+        if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                if (clickIn(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean longClickIn(View view) {
+        if (view.isLongClickable() && view.performLongClick()) return true;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                if (longClickIn(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * Lets the bar draw above its top, for the bubble of a touch: the two groups above it do not cut it.
